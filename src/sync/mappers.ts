@@ -7,7 +7,7 @@
 //   - al ESCRIBIR: se separa la tarea (sin paradas) y cada parada por su lado.
 // ============================================================
 import type {
-  LineaReceta, PreparacionMaterial, EstadoPreparacion,
+  LineaReceta, PreparacionMaterial, EstadoPreparacion, ArticuloSap,
   Tarea, Parada, OrdenProduccion, Semielaborado, Maquina, Usuario,
   SectorId, Rol, EstadoTarea, MaterialBobina, LineaProduccion,
   EstadoSemielaborado, TipoEstacion, GrupoNomina, DatosBobinado, TipoTarea,
@@ -127,6 +127,8 @@ export interface TareaRow {
   origen_tarea_id: string | null
   /** v2.55: unidades que cubre la tarea (docs/supabase_tareas_cantidad_v2.55.sql). */
   cantidad?: number | string | null
+  /** v2.70: lote de la pieza fabricada (docs/supabase_lote_producido_v2.70.sql). */
+  lote_producido?: string | null
 }
 
 export interface ParadaRow {
@@ -188,6 +190,18 @@ export function lineaRecetaFromRow(r: LineaRecetaRow): LineaReceta {
     childName: u(r.child_name),
     esSemielaborado: !!r.child_con_receta,
   }
+}
+
+// v2.70: fila de v_articulos_sap_vigentes.
+export interface ArticuloSapRow {
+  id: string
+  item_name: string
+  item_type: string | null
+  uom: string | null
+  maneja_lote: boolean | null
+}
+export function articuloSapFromRow(r: ArticuloSapRow): ArticuloSap {
+  return { id: r.id, nombre: r.item_name, tipo: u(r.item_type), uom: u(r.uom), manejaLote: !!r.maneja_lote }
 }
 
 // v2.58: preparaciones_material (docs/supabase_preparaciones_material_v2.58.sql).
@@ -661,6 +675,7 @@ export function tareaFromRow(r: TareaRow, paradas: Parada[] = []): Tarea {
     origenTareaId: u(r.origen_tarea_id),
     // v2.55: numeric puede llegar como texto desde PostgREST; sin columna = undefined (vale 1).
     cantidad: r.cantidad == null ? undefined : Number(r.cantidad),
+    loteProducido: u(r.lote_producido),
   }
 }
 
@@ -1376,6 +1391,9 @@ export function tareaToRow(t: Tarea): TareaRow {
     // seguridad: si el SQL v2.55 todavía no se corrió en una base, el trabajo
     // normal sigue subiendo (una columna inexistente es error FATAL en la cola).
     ...(t.cantidad !== undefined ? { cantidad: t.cantidad } : {}),
+    // v2.70: mismo criterio. Solo viaja si la tarea tiene lote: una base sin el
+    // SQL v2.70 sigue recibiendo todo el trabajo normal.
+    ...(t.loteProducido !== undefined ? { lote_producido: t.loteProducido } : {}),
   }
 }
 

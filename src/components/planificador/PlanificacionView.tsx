@@ -1244,6 +1244,8 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
             {t.esPrototipo ? <> · <strong style={{ color: 'var(--naranja)' }}>🧪 PROTOTIPO{t.notas ? ` · ${t.notas}` : ''}</strong></>
               : t.componenteCodigo ? <> · Semielaborado <strong>{descripcionSemiTarea(t) ?? t.componenteCodigo}</strong></> : null}
             {cantidadTarea(t) > 1 ? <> · Cantidad <strong>{cantidadTarea(t)}</strong></> : null}
+            {/* v2.70: lote que el operario le puso a la pieza al finalizar. */}
+            {t.loteProducido ? <> · Lote <strong>{t.loteProducido}</strong></> : null}
             {t.activaHoraRecuperacion ? <> · <strong style={{ color: 'var(--naranja)' }}>Hora recup. ON</strong></> : null}
             {t.estado === 'finalizada' ? <> · Neto <strong>{tiempoNetoMin(t)}m</strong></> : null}
             {datosBobinadoTxt(t.datosBobinado)

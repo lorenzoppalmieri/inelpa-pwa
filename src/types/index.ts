@@ -281,6 +281,9 @@ export interface Tarea {
   // bobinas se reparte entre estaciones). Sin valor = 1, como todas las
   // anteriores. Leer SIEMPRE con `cantidadTarea(t)` de lib/saldoOF.
   cantidad?: number
+  // v2.70: lote que el operario le asignó a la pieza fabricada (lo pide al
+  // finalizar si el artículo maneja lote en SAP; ver lib/loteProducido).
+  loteProducido?: string
   // v1.5: semielaborado (componente del catalogo maestro) que produce esta tarea,
   // segun el sector. Ej. en Bobinado Dist A.T. se designa la bobina AT del modelo.
   componenteCodigo?: string  // = ComponenteSemielaborado.codigo (ItemCode SAP)
@@ -386,6 +389,15 @@ export interface LineaReceta {
 // Sin registro = Por preparar. Registro operativo de la entrega física en
 // planta; el movimiento de stock sigue siendo la transferencia de SAP.
 // ============================================================
+// v2.70: artículo de una OF de SAP vigente (espejo de v_articulos_sap_vigentes).
+export interface ArticuloSap {
+  id: string               // ItemCode
+  nombre: string
+  tipo?: string            // PT | SE | MP
+  uom?: string
+  manejaLote: boolean
+}
+
 export type EstadoPreparacion = 'en_preparacion' | 'entregado'
 export interface PreparacionMaterial {
   id: string                  // = tarea.id

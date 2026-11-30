@@ -5,7 +5,7 @@ import type {
   Mensaje, MensajeLectura, TiempoEstandar, DespachoTrafo, FleteInterno, TareaLaboratorio,
   PlantillaRecurrente,
   ColaboradorEpp, EntregaEpp, SolicitudEpp, ReglaEpp,
-  LineaReceta, PreparacionMaterial,
+  LineaReceta, PreparacionMaterial, ArticuloSap,
 } from '../types'
 import type { EventoSGO, AccionSGO, AuditoriaSGO } from '../sgo/types'
 import type { IndicadorSGO, MedicionIndicadorSGO } from '../sgo/indicadores'
@@ -65,6 +65,8 @@ export class InelpaDB extends Dexie {
   materialesReceta!: Table<LineaReceta, string>
   // v2.58: estado de preparación/entrega de materiales por tarea (id = tarea.id).
   preparacionesMaterial!: Table<PreparacionMaterial, string>
+  // v2.70: artículos de las OF de SAP vigentes (para saber si piden lote).
+  articulosSap!: Table<ArticuloSap, string>
 
   constructor() {
     super('inelpa_pwa')
@@ -236,6 +238,10 @@ export class InelpaDB extends Dexie {
     // vivas); `estado` indexado por si hace falta filtrar.
     this.version(34).stores({
       preparacionesMaterial: 'id, estado',
+    })
+    // v2.70 — artículos de las OF de SAP vigentes (v_articulos_sap_vigentes).
+    this.version(35).stores({
+      articulosSap: 'id',
     })
   }
 }

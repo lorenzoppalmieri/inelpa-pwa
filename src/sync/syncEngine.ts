@@ -21,6 +21,7 @@ import {
   colaboradorEppFromRow, entregaEppFromRow, solicitudEppFromRow, reglaEppFromRow,
   lineaRecetaFromRow, type LineaRecetaRow,
   preparacionFromRow, preparacionToRow, type PreparacionMaterialRow,
+  articuloSapFromRow, type ArticuloSapRow,
   type ColaboradorEppRow, type EntregaEppRow, type SolicitudEppRow, type ReglaEppRow,
   tareaToRow, paradaToRow, ordenToRow, semiToRow, objetivoToRow, tareaLogToRow, solicitudLogToRow, feriadoToRow, ausenciaToRow, corteLuzToRow, mensajeToRow, lecturaToRow, estandarToRow, despachoToRow, fleteToRow, laboratorioToRow, plantillaToRow, eventoSGOToRow, accionSGOToRow, indicadorSGOToRow, medicionIndicadorSGOToRow, controlProgramadoSGOToRow, ejecucionControlSGOToRow, actividadAgendaISOToRow, tareaSGOToRow, comentarioTareaSGOToRow,
   colaboradorEppToRow, entregaEppToRow, solicitudEppToRow, reglaEppToRow,
@@ -214,7 +215,7 @@ export async function fetchInicial(rol?: Rol): Promise<'ok' | 'sin_sesion' | 'er
       db.mensajes.clear(), db.mensajesLectura.clear(), db.estandares.clear(), db.despachos.clear(), db.fletes.clear(), db.laboratorio.clear(),
       db.plantillasRecurrentes.clear(), db.datosTecnicos.clear(),
       db.colaboradoresEpp.clear(), db.entregasEpp.clear(), db.solicitudesEpp.clear(), db.reglasEpp.clear(),
-      db.materialesReceta.clear(), db.preparacionesMaterial.clear(),
+      db.materialesReceta.clear(), db.preparacionesMaterial.clear(), db.articulosSap.clear(),
     ])
 
     // ---- TAREAS + PARADAS (las únicas que se acotan por ventana) ----
@@ -249,7 +250,7 @@ export async function fetchInicial(rol?: Rol): Promise<'ok' | 'sin_sesion' | 'er
         ? await traerTabla<ParadaRow>('paradas')
         : await traerParadasDe(tareasRows.map((t) => t.id))
 
-    const [maqs, usrs, uss, ords, semis, objs, tlog, slog, fers, auss, cortes, msgs, lects, ests, desp, flts, labs, plts, eventosSgo, accionesSgo, indicadoresSgo, medicionesSgo, auditoriaSgo, controlesSgo, ejecucionesSgo, agendaIso, tareasSgo, comentariosTareasSgo, dtec, eppCol, eppEnt, eppSol, eppReg, recetas, preps] = await Promise.all([
+    const [maqs, usrs, uss, ords, semis, objs, tlog, slog, fers, auss, cortes, msgs, lects, ests, desp, flts, labs, plts, eventosSgo, accionesSgo, indicadoresSgo, medicionesSgo, auditoriaSgo, controlesSgo, ejecucionesSgo, agendaIso, tareasSgo, comentariosTareasSgo, dtec, eppCol, eppEnt, eppSol, eppReg, recetas, preps, artsSap] = await Promise.all([
       traerTodo('maquinas'),
       supabase.from('usuarios').select('id, nombre, usuario, rol, grupo_nomina, activo'),
       supabase.from('usuario_sectores').select('usuario_id, sector_id'),
@@ -289,6 +290,8 @@ export async function fetchInicial(rol?: Rol): Promise<'ok' | 'sin_sesion' | 'er
       traerTodo('v_receta_materiales'),
       // v2.58: estado de preparación/entrega de materiales (sin la tabla: vacío, no rompe).
       traerTodo('preparaciones_material'),
+      // v2.70: artículos de las OF de SAP vigentes (maneja lote). Sin la vista: vacío, no rompe.
+      traerTodo('v_articulos_sap_vigentes'),
     ])
 
     // Maquinas
@@ -313,6 +316,7 @@ export async function fetchInicial(rol?: Rol): Promise<'ok' | 'sin_sesion' | 'er
     // v2.57: recetas de SAP (materiales de cada tarea, solo lectura)
     if (recetas.data) await db.materialesReceta.bulkPut((recetas.data as LineaRecetaRow[]).map(lineaRecetaFromRow))
     if (preps.data) await db.preparacionesMaterial.bulkPut((preps.data as PreparacionMaterialRow[]).map(preparacionFromRow))
+    if (artsSap.data) await db.articulosSap.bulkPut((artsSap.data as ArticuloSapRow[]).map(articuloSapFromRow))
 
     // Semielaborados
     if (semis.data) await db.semielaborados.bulkPut((semis.data as SemiRow[]).map(semiFromRow))

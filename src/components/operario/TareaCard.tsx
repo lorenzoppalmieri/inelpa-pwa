@@ -12,6 +12,7 @@ import { calcularTiempoNetoProductivo, calcularTiempoProductivo, recuperacionDia
 import { componentePorCodigo } from '../../data/catalogo'
 import { cantidadTarea } from '../../lib/saldoOF'
 import MaterialesTarea from '../MaterialesTarea'
+import { MAX_LOTE, requiereLote, validarLote } from '../../lib/loteProducido'
 import { tiempoNetoMin } from '../../lib/kpi'
 import ModalParada from './ModalParada'
 import ConfirmarAccion from '../ui/ConfirmarAccion'
@@ -73,6 +74,15 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
     () => (tarea.ordenId ? db.ordenes.get(tarea.ordenId) : undefined),
     [tarea.ordenId],
   )
+  // v2.70: LOTE DE LA PIEZA. Si la OF es de SAP y el artículo maneja lote, el
+  // operario lo carga antes de finalizar (lib/loteProducido decide cuándo).
+  const articulo = useLiveQuery(
+    () => (orden?.itemCode ? db.articulosSap.get(orden.itemCode) : undefined),
+    [orden?.itemCode],
+  )
+  const reqLote = requiereLote(tarea, orden, articulo)
+  const [lote, setLote] = useState(tarea.loteProducido ?? '')
+  const [errLote, setErrLote] = useState('')
   const [asignando, setAsignando] = useState(false)
 
   /** Asigna (o desasigna) el responsable REAL de la tarea. Escribe en Dexie y
@@ -205,6 +215,14 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
     }
     const datosBobinado = validarBobinado()
     if (datosBobinado === false) return // falta data obligatoria de bobinado
+    // v2.70: lote de la pieza, obligatorio si el artículo maneja lote en SAP.
+    let loteProducido = tarea.loteProducido
+    if (reqLote) {
+      const v = validarLote(lote)
+      if (!v.ok) { setErrLote(v.error); window.alert(v.error); return }
+      setErrLote('')
+      loteProducido = v.lote
+    }
     const ok = window.confirm('Control de calidad: ¿la pieza esta OK? (Aceptar = OK, Cancelar = con defecto)')
     let defecto: string | undefined
     if (!ok) defecto = window.prompt('Describir el defecto / rechazo:') || 'Defecto no especificado'
@@ -220,6 +238,7 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
       ...tarea, estado: 'finalizada', finReal, calidadOk: ok, defecto, paradas,
       duracionEfectivaMin,
       datosBobinado: datosBobinado ?? tarea.datosBobinado,
+      loteProducido,
     }
     await guardarTarea(tareaFinalizada)
     if (!ok) void noConformidadDesdeDefectoTarea(tareaFinalizada, usuario?.usuario ?? 'produccion')
@@ -289,6 +308,10 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
       <div><strong>{titulo}</strong>{tarea.fase ? ` · ${tarea.fase}` : ''}</div>
       {cant > 1 && <div>Cantidad: <strong>{cant} unidades</strong></div>}
       {tarea.nroTransformador && <div>N° transformador: <strong>{tarea.nroTransformador}</strong></div>}
+      {/* v2.70: el lote, para que el operario lo confirme antes de cerrar. */}
+      {reqLote && (lote.trim()
+        ? <div>Lote: <strong>{lote.trim()}</strong></div>
+        : <div style={{ color: 'var(--rojo)', fontWeight: 700 }}>⚠ Falta cargar el número de lote</div>)}
       <div className="meta">{sector.nombre}{responsable ? ` · ${responsable}` : ''}</div>
     </>
   )
@@ -390,6 +413,22 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
           </div>
           {errBob && <div className="error-msg" style={{ textAlign: 'left' }}>{errBob}</div>}
         </div>
+      )}
+
+      {/* v2.70: lote de la pieza (obligatorio para finalizar si el artículo maneja lote en SAP). */}
+      {reqLote && (tarea.estado === 'en_proceso' || tarea.estado === 'pausada') && (
+        <div className="bobinado-box">
+          <div className="field">
+            <label>N° de lote de la pieza (obligatorio para finalizar)</label>
+            <input className="input" value={lote} maxLength={MAX_LOTE}
+              onChange={(e) => { setLote(e.target.value); if (errLote) setErrLote('') }}
+              placeholder="Ej. L-2026-045" autoCapitalize="characters" />
+          </div>
+          {errLote && <div className="error-msg" style={{ textAlign: 'left' }}>{errLote}</div>}
+        </div>
+      )}
+      {tarea.loteProducido && tarea.estado === 'finalizada' && (
+        <div className="meta" style={{ marginBottom: 10 }}>Lote: <strong>{tarea.loteProducido}</strong></div>
       )}
 
       {/* Datos de bobinado registrados (tarea finalizada) */}
