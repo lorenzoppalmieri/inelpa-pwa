@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
 import {
@@ -8,11 +8,11 @@ import {
   operariosParaSector, esSectorHerreria, maquinaSirveSector, claveEstandar, esReparacion,
   normalizarNroOrden, faseBobina,
   type FaseBobina, type MaterialBobina, type SectorId, type OrdenProduccion, type Tarea,
-  type Semielaborado, type EstadoSemielaborado, type TipoTarea, type Feriado, type EstadoTarea,
+  type TipoTarea, type Feriado, type EstadoTarea,
   type DatosBobinado,
 } from '../../types'
 import { MODELOS_CATALOGO, modeloPorNombre, modeloDeOrden, componentesDeModelo, componentePorCodigo, descripcionSemiTarea } from '../../data/catalogo'
-import { guardarOrden, guardarTarea, guardarSemielaborado, eliminarTarea, eliminarOrden, guardarFeriado, eliminarFeriado } from '../../sync/syncEngine'
+import { guardarOrden, guardarTarea, eliminarTarea, eliminarOrden, guardarFeriado, eliminarFeriado } from '../../sync/syncEngine'
 import { useAuth } from '../../auth/AuthContext'
 import { puedeCargarAusencias } from '../../auth/roles'
 import PanelAusentismo from './PanelAusentismo'
@@ -30,6 +30,8 @@ import {
 } from '../../lib/saldoOF'
 import { sectorSugeridoSap } from '../../lib/sectorSap'
 import MaterialesTarea from '../MaterialesTarea'
+import RepartoOF from './RepartoOF'
+import { ofPadreDe } from '../../lib/arbolOF'
 
 // v2.24: sectores donde el transformador queda ENCUBADO. El promedio de potencia
 // solo se calcula acá; en el resto de las barras no se dibuja nada.
@@ -78,7 +80,7 @@ function resumenCarga(tareas: Tarea[], pred: (t: Tarea) => boolean): { total: nu
 // Todo se persiste offline-first (IndexedDB + cola de sync).
 // ============================================================
 
-type SubVista = 'ordenes' | 'asignar' | 'semi' | 'feriados' | 'ausentismo' | 'corte_luz'
+type SubVista = 'ordenes' | 'asignar' | 'feriados' | 'ausentismo' | 'corte_luz'
 
 export default function PlanificacionView({ focoTareaId, onFocoConsumido, soloLectura = false }: {
   focoTareaId?: string | null
@@ -120,7 +122,8 @@ function PlanificacionEditable({ focoTareaId, onFocoConsumido, permisos, usuario
       <div className="tabs">
         {!soloReparacion && <button className={'tab' + (sub === 'ordenes' ? ' active' : '')} onClick={() => setSub('ordenes')}>Ordenes de fabricacion</button>}
         <button className={'tab' + (sub === 'asignar' ? ' active' : '')} onClick={() => setSub('asignar')}>{soloReparacion ? 'Cargar reparación' : 'Asignar tareas'}</button>
-        {!soloReparacion && <button className={'tab' + (sub === 'semi' ? ' active' : '')} onClick={() => setSub('semi')}>Semielaborados</button>}
+        {/* v2.69: la pestaña "Semielaborados" se quitó. Con SAP, cada semielaborado
+            llega como su propia OF y se reparte desde "Asignar tareas". */}
         {!soloReparacion && <button className={'tab' + (sub === 'feriados' ? ' active' : '')} onClick={() => setSub('feriados')}>📅 Feriados</button>}
         {!soloReparacion && puedeAusencias && <button className={'tab' + (sub === 'ausentismo' ? ' active' : '')} onClick={() => setSub('ausentismo')}>🧑‍🏭 Ausentismo</button>}
         {/* v2.12: lo carga el planificador, no hace falta permiso especial:
@@ -130,7 +133,6 @@ function PlanificacionEditable({ focoTareaId, onFocoConsumido, permisos, usuario
 
       {sub === 'ordenes' && !soloReparacion && <PanelOrdenes />}
       {sub === 'asignar' && <PanelAsignar soloReparacion={soloReparacion} focoTareaId={sub === 'asignar' ? focoTareaId : null} onFocoConsumido={onFocoConsumido} />}
-      {sub === 'semi' && !soloReparacion && <PanelSemielaborados />}
       {sub === 'feriados' && !soloReparacion && <PanelFeriados />}
       {/* La guarda se repite acá a propósito: si alguien queda con la pestaña
           seleccionada y le sacan el permiso, no tiene que poder seguir cargando. */}
@@ -619,6 +621,15 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
     () => new Map((ordenes ?? []).map((o) => [o.id, o.nroOrden])),
     [ordenes],
   )
+  // v2.69: trazabilidad. OF del transformador (padre) de cada OF hija de SAP.
+  const ofPadreNro = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const o of ordenes ?? []) {
+      const p = ofPadreDe(o, ordenes ?? [])
+      if (p) m.set(o.id, p.nroOrden)
+    }
+    return m
+  }, [ordenes])
   const maquinas = useLiveQuery(() => db.maquinas.toArray(), [])
   const usuarios = useLiveQuery(() => db.usuarios.toArray(), [])
   // v1.17: el listado ya NO filtra por semana ISO (causaba que tareas finalizadas
@@ -826,6 +837,18 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
     const o = (ordenes ?? []).find((x) => x.id === id)
     const sug = esOfSap(o) ? sectorSugeridoSap(o.itemCode, o.linea) : undefined
     if (sug && sug !== sectorId) { setSectorId(sug); setMaquinaId(''); setOperarioId('') }
+  }
+
+  // v2.69: "Asignar" desde el panel de reparto por transformador. Carga la OF en
+  // el formulario (sector sugerido incluido) con la cantidad pendiente, y lleva
+  // la pantalla al formulario. La planificadora puede bajar la cantidad para
+  // repartir entre varias estaciones.
+  const formRef = useRef<HTMLDivElement>(null)
+  function elegirDesdeReparto(id: string, pendiente: number) {
+    setTipo('fabricacion'); setEsProto(false); setBuscarOrden('')
+    cambiarOrden(id)
+    setCantidad(String(pendiente > 0 ? pendiente : 1))
+    setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
   }
 
   async function asignar() {
@@ -1194,7 +1217,11 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
         <div>
           {/* v2.33: la OF primero y destacada. Con SAP es el dato de trazabilidad. */}
           {t.ordenId && nroOrdenDe.get(t.ordenId) && (
-            <div className="tarea-of">{nroOrdenDe.get(t.ordenId)}</div>
+            <div className="tarea-of">
+              {nroOrdenDe.get(t.ordenId)}
+              {/* v2.69: de qué transformador sale esta OF (trazabilidad del MRP de SAP). */}
+              {ofPadreNro.get(t.ordenId) && <span className="meta" style={{ fontSize: '.8rem', fontWeight: 700, marginLeft: 8 }}>· de OF {ofPadreNro.get(t.ordenId)}</span>}
+            </div>
           )}
           <h3>{t.tipo === 'reparacion' ? '🔧 ' : ''}{t.modelo}{t.nroTransformador ? ` · ${t.nroTransformador}` : ''}{t.tipo === 'reparacion' && <span className="estado-chip" style={{ background: 'var(--reparacion)', color: '#fff', marginLeft: 8 }}>Reparación</span>}</h3>
           <div className="meta">
@@ -1285,8 +1312,12 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
           👁 Planificación en modo consulta: ves todas las tareas con sus datos (OF, semielaborado, códigos y diámetros de bobina, tiempos), sin poder asignar ni modificar.
         </div>
       )}
+      {/* v2.69: repartir las OF de SAP por transformador (padre -> hijas). */}
+      {!soloLectura && !soloReparacion && (
+        <RepartoOF ordenes={ordenes ?? []} tareas={todasTareas} seleccionadaId={ordenId || undefined} onElegir={elegirDesdeReparto} />
+      )}
       {!soloLectura && (
-      <div className="card">
+      <div className="card" ref={formRef}>
         <div className="section-title">Asignar {tipo === 'reparacion' ? 'reparación' : 'tarea'}</div>
 
         {/* v1.8: tipo de tarea. La reparacion no cuenta para el OEE.
@@ -1723,138 +1754,7 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
   )
 }
 
-// ------------------------------------------------------------
-// 3) Semielaborados (espejo local de articulos OITM de SAP B1)
-// ------------------------------------------------------------
-const SEMI_CHIP: Record<EstadoSemielaborado, string> = {
-  en_proceso: 'e-proceso', disponible: 'e-finalizado', consumido: 'e-pendiente',
-}
-const SEMI_TXT: Record<EstadoSemielaborado, string> = {
-  en_proceso: 'En proceso', disponible: 'Disponible', consumido: 'Consumido',
-}
-
-function PanelSemielaborados() {
-  const semis = useLiveQuery(() => db.semielaborados.toArray(), [])
-  const ordenes = useLiveQuery(() => db.ordenes.toArray(), [])
-  const [filtro, setFiltro] = useState<'todos' | EstadoSemielaborado>('todos')
-
-  const [codigo, setCodigo] = useState('')
-  const [descripcion, setDescripcion] = useState('')
-  const [sectorOrigen, setSectorOrigen] = useState<SectorId>('bob_dist_at')
-  const [modelo, setModelo] = useState('')
-  const [tiempoEstimado, setTiempoEstimado] = useState('')
-  const [msg, setMsg] = useState('')
-
-  async function crear() {
-    if (!codigo.trim() || !descripcion.trim() || !modelo) {
-      setMsg('Completa codigo, descripcion y modelo.')
-      return
-    }
-    const tEst = Number(tiempoEstimado)
-    const s: Semielaborado = {
-      id: crypto.randomUUID(),
-      codigo: codigo.trim(),
-      descripcion: descripcion.trim(),
-      sectorOrigen,
-      modelo,
-      tiempoEstimadoMin: tiempoEstimado.trim() && tEst > 0 ? tEst : undefined,
-      estado: 'en_proceso',
-      actualizado: new Date().toISOString(),
-    }
-    await guardarSemielaborado(s)
-    setCodigo(''); setDescripcion(''); setModelo(''); setTiempoEstimado('')
-    setMsg(`Semielaborado ${s.codigo} creado.`)
-  }
-
-  async function cambiarEstado(s: Semielaborado, estado: EstadoSemielaborado, ordenDestinoId?: string) {
-    await guardarSemielaborado({ ...s, estado, ordenDestinoId: ordenDestinoId ?? s.ordenDestinoId, actualizado: new Date().toISOString() })
-  }
-
-  const visibles = (semis ?? []).filter((s) => filtro === 'todos' || s.estado === filtro)
-
-  return (
-    <>
-      <div className="card">
-        <div className="section-title">Nuevo semielaborado</div>
-        <div className="meta" style={{ marginBottom: 12 }}>
-          Espejo local de articulos OITM de SAP B1. En produccion este listado se sincroniza
-          desde el maestro de articulos de SAP via Service Layer; en el modo demo se da de alta
-          manualmente. El componente ya esta listo: al go-live solo cambia la fuente de datos.
-        </div>
-        <div className="form-grid">
-          <div className="field">
-            <label>Codigo de bobina / ItemCode</label>
-            <input className="input" value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="BAT-315-002" />
-          </div>
-          <div className="field">
-            <label>Descripcion</label>
-            <input className="input" value={descripcion} onChange={(e) => setDescripcion(e.target.value)} placeholder="Bobina AT 315 kVA trifasica" />
-          </div>
-          <div className="field">
-            <label>Sector origen</label>
-            <select className="input" value={sectorOrigen} onChange={(e) => setSectorOrigen(e.target.value as SectorId)}>
-              {SECTORES.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label>Modelo asociado</label>
-            <select className="input" value={modelo} onChange={(e) => setModelo(e.target.value)}>
-              <option value="">— Selecciona —</option>
-              {MODELOS_CATALOGO.map((m) => <option key={m.codigo} value={m.nombre}>{m.nombre}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label>Tiempo estimado (min)</label>
-            <input className="input" type="number" min={0} inputMode="numeric" value={tiempoEstimado} onChange={(e) => setTiempoEstimado(e.target.value)} placeholder="240" />
-          </div>
-        </div>
-        <button className="btn btn-primary btn-bloque" onClick={crear}>＋ Crear semielaborado</button>
-        {msg && <div className="meta" style={{ marginTop: 10 }}>{msg}</div>}
-      </div>
-
-      <div className="filtros">
-        <select className="select" value={filtro} onChange={(e) => setFiltro(e.target.value as any)}>
-          <option value="todos">Todos los estados</option>
-          <option value="en_proceso">En proceso</option>
-          <option value="disponible">Disponible</option>
-          <option value="consumido">Consumido</option>
-        </select>
-      </div>
-
-      <div className="section-title">Semielaborados ({visibles.length})</div>
-      {visibles.map((s) => (
-        <div className="card" key={s.id}>
-          <div className="card-header">
-            <div>
-              <h3>{s.codigo} · {s.descripcion}</h3>
-              <div className="meta">
-                {sectorById(s.sectorOrigen).nombre} · Modelo <strong>{s.modelo}</strong>
-                {s.tiempoEstimadoMin != null ? <> · Estimado <strong>{s.tiempoEstimadoMin}m</strong></> : null}
-                {s.sapItemCode ? <> · SAP <strong>{s.sapItemCode}</strong></> : null}
-              </div>
-            </div>
-            <span className={'estado-chip ' + SEMI_CHIP[s.estado]}>{SEMI_TXT[s.estado]}</span>
-          </div>
-          <div className="row-actions">
-            {s.estado === 'en_proceso' && (
-              <button className="btn btn-verde" style={{ flex: 1 }} onClick={() => cambiarEstado(s, 'disponible')}>Marcar disponible</button>
-            )}
-            {s.estado === 'disponible' && (
-              <select
-                className="input"
-                style={{ flex: 1 }}
-                defaultValue=""
-                onChange={(e) => { if (e.target.value) cambiarEstado(s, 'consumido', e.target.value) }}
-              >
-                <option value="">Consumir en orden…</option>
-                {ordenesRecientesPrimero(ordenes ?? []).map((o) => <option key={o.id} value={o.id}>{etiquetaOrden(o)}</option>)}
-              </select>
-            )}
-            {s.estado === 'consumido' && <div className="meta">Consumido en orden {s.ordenDestinoId ?? '—'}</div>}
-          </div>
-        </div>
-      ))}
-      {visibles.length === 0 && <div className="empty">No hay semielaborados para este filtro.</div>}
-    </>
-  )
-}
+// v2.69: acá estaba el panel "Semielaborados" (alta manual y estado de stock
+// de semielaborados). Se quitó: con SAP cada semielaborado llega como su propia
+// OF y se reparte desde "Asignar tareas". La tabla `semielaborados` sigue
+// existiendo (la lee SGO); solo se sacó la pantalla.

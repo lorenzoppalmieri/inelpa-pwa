@@ -717,6 +717,20 @@ button { font-family: inherit; cursor: pointer; border: none; }
 .prep-chip.hoy { background: rgba(245,158,11,.22); color: #fde68a; }
 .prep-chip.complemento { background: rgba(59,130,246,.22); color: #bfdbfe; }
 .prep-chip.entregado { background: rgba(34,197,94,.2); color: #bbf7d0; }
+/* v2.69: repartir OF de SAP por transformador (Planificación > Asignar tareas). */
+.reparto-grupo { border: 1px solid var(--borde); border-radius: var(--radio); margin-bottom: 8px; background: var(--panel-2); }
+.reparto-grupo.abierto { border-color: var(--azul-claro); }
+.reparto-padre { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; flex-wrap: wrap; }
+.reparto-padre input { width: 18px; height: 18px; flex: none; }
+.reparto-padre-txt { flex: 1; min-width: 200px; }
+.reparto-items { border-top: 1px solid var(--borde); padding: 6px 8px 8px; display: grid; gap: 6px; }
+.reparto-item { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 8px; background: var(--panel); }
+.reparto-item.seleccionada { outline: 2px solid var(--azul-claro); }
+.reparto-saldo { text-align: right; font-size: .85rem; white-space: nowrap; }
+@media (max-width: 768px) {
+  .reparto-item { grid-template-columns: 1fr; }
+  .reparto-saldo { text-align: left; }
+}
 .prep-acciones { display: flex; gap: 8px; margin-top: 10px; }
 .prep-acciones .btn-primary { flex: 1; min-height: 44px; }
 .prep-btn-ok { background: var(--estado-fin); border-color: var(--estado-fin); color: #052e16; }
