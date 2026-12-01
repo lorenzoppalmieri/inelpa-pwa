@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
 import type { TareaLogistica, PrioridadLog } from '../../types'
-import { responsablesDe, RESPONSABLES_LOGISTICA, esBloqueoNoComputable } from '../../types'
+import { responsablesDe, esBloqueoNoComputable } from '../../types'
+import { useRosterLogistica } from '../../logistica/useRosterLogistica'
 import { fmtDur } from '../../lib/time'
 import { minutosLaboralesLogistica } from '../../lib/calendario'
 import { minutosActivosLog, minutosEsperaLog } from '../../lib/tiemposLogistica'
@@ -35,9 +36,11 @@ function esDeLogistica(t: TareaLogistica): boolean {
 }
 // Segundo candado, por persona: solo cuentan los del roster del pañol. Cubre el
 // caso de una tarea de logística que quedó asignada a alguien de otro sector.
-const ROSTER_LOG = new Set(RESPONSABLES_LOGISTICA)
-function responsablesLogistica(t: TareaLogistica): string[] {
-  return responsablesDe(t).filter((r) => ROSTER_LOG.has(r))
+// v2.71: el roster incluye a los que están DE BAJA (`todos`): si alguien se va,
+// sus tareas del período siguen contando. Con la lista de activos, Juan
+// desaparecía de los gráficos del mes en el que todavía trabajó.
+function responsablesLogistica(t: TareaLogistica, roster: Set<string>): string[] {
+  return responsablesDe(t).filter((r) => roster.has(r))
 }
 
 // Barra horizontal reutilizable (estilo pareto del tablero).
@@ -62,6 +65,8 @@ export default function LogisticaReportes() {
   useEffect(() => { const id = setInterval(() => setAhora(Date.now()), 30000); return () => clearInterval(id) }, [])
   const ahoraISO = new Date(ahora).toISOString()
   const [periodo, setPeriodo] = useState<PeriodoReporte>('mes_actual')
+  const equipo = useRosterLogistica()
+  const rosterTodos = useMemo(() => new Set(equipo.todos), [equipo])
 
   const rep = useMemo(() => {
     // Filtro por período: se toma la fecha de actividad (finalizada / iniciada / creada).
@@ -77,7 +82,7 @@ export default function LogisticaReportes() {
     const volumen = new Map<string, number>()
     const tiempos = new Map<string, number[]>()
     for (const t of finalizadas) {
-      for (const r of responsablesLogistica(t)) {
+      for (const r of responsablesLogistica(t, rosterTodos)) {
         volumen.set(r, (volumen.get(r) ?? 0) + 1)
         const arr = tiempos.get(r) ?? []; arr.push(resolucion(t, ahoraISO)); tiempos.set(r, arr)
       }
@@ -87,10 +92,11 @@ export default function LogisticaReportes() {
 
     // 3) Carga abierta por operario (roster fijo + "Sin asignar").
     const carga = new Map<string, number>()
-    for (const r of RESPONSABLES_LOGISTICA) carga.set(r, 0)
+    // Arrancan en 0 solo los activos; uno de baja aparece si todavía tiene algo abierto.
+    for (const r of equipo.activos) carga.set(r, 0)
     let sinAsignar = 0
     for (const t of abiertas) {
-      const rs = responsablesLogistica(t)
+      const rs = responsablesLogistica(t, rosterTodos)
       if (rs.length === 0) sinAsignar++
       else for (const r of rs) carga.set(r, (carga.get(r) ?? 0) + 1)
     }
@@ -133,7 +139,7 @@ export default function LogisticaReportes() {
     const bloqueoTotal = bloqueos.reduce((a, b) => a + b.min, 0)
 
     return { finalizadas, abiertas, pendientesSinTomar, promGeneral, porVolumen, porVelocidad, cargaArr, sinAsignar, totalAbiertas, shareMax, porPrioridad, espera, conteoDia, bloqueos, bloqueoTotal, reaperturaMin, reaperturaN }
-  }, [tareas, ahoraISO, periodo])
+  }, [tareas, ahoraISO, periodo, equipo, rosterTodos])
 
   const selectorPeriodo = (
     <div className="filtros no-print" style={{ marginBottom: 12 }}>

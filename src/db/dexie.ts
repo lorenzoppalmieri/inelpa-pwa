@@ -12,6 +12,7 @@ import type { ControlProgramadoSGO, EjecucionControlSGO } from '../sgo/controles
 import type { ActividadAgendaISO } from '../sgo/agendaISO'
 import type { ComentarioTareaSGO, TareaSGO } from '../sgo/tareasSGO'
 import type { AvisoMantPendiente } from '../mantenimiento/types'
+import type { PersonalLogistica } from '../logistica/personal'
 
 // ============================================================
 // Capa offline-first con IndexedDB (via Dexie).
@@ -60,6 +61,7 @@ export class InelpaDB extends Dexie {
   // v1.66: cola offline de avisos de mantenimiento (paradas de produccion ->
   // mant_avisos). El flush lo hace src/mantenimiento/avisos.ts.
   avisosMant!: Table<AvisoMantPendiente, string>
+  personalLogistica!: Table<PersonalLogistica, string>
 
   constructor() {
     super('inelpa_pwa')
@@ -221,6 +223,14 @@ export class InelpaDB extends Dexie {
     // v2.45 — ajustes de HyS al catálogo de EPP (por puesto o por persona).
     this.version(32).stores({
       reglasEpp: 'id, ambito, ambitoId, eppKey',
+    })
+    // v2.71 — equipo de logística editable (antes era una lista fija en código).
+    // 33, 34 y 35 son de las recetas/materiales/lote de SAP que todavía están
+    // solo en staging. El salto es a propósito: así producción y staging usan el
+    // MISMO número para esta tabla. Dexie 4 crea las tablas que falten cuando
+    // esas versiones lleguen a producción.
+    this.version(36).stores({
+      personalLogistica: 'id, origen',
     })
   }
 }

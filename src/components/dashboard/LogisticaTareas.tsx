@@ -4,6 +4,8 @@ import { db } from '../../db/dexie'
 import { useAuth } from '../../auth/AuthContext'
 import { esSuperAdmin } from '../../auth/roles'
 import type { TareaLogistica, PrioridadLog, PlantillaRecurrente } from '../../types'
+import { useRosterLogistica } from '../../logistica/useRosterLogistica'
+import { rosterConSeleccion } from '../../logistica/personal'
 import { PRIORIDADES_LOG, RESPONSABLES_LOGISTICA, MOTIVOS_BLOQUEO_LOG, responsablesDe, MOTIVO_REAPERTURA_LOG, vecesReabierta } from '../../types'
 import { guardarTareaLogistica, eliminarTareaLogistica, guardarPlantilla } from '../../sync/syncEngine'
 import { fmtDur, fechaCorta, hhmm } from '../../lib/time'
@@ -70,18 +72,20 @@ function SelectorResponsables({ seleccion, onChange, roster = RESPONSABLES_LOGIS
   const toggle = (r: string) => onChange(seleccion.includes(r) ? seleccion.filter((x) => x !== r) : [...seleccion, r])
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-      {roster.map((r) => {
+      {/* v2.71: alguien de baja que sigue asignado aparece marcado, para poder sacarlo. */}
+      {rosterConSeleccion(roster, seleccion).map(({ nombre: r, deBaja }) => {
         const on = seleccion.includes(r)
         return (
           <button
             type="button" key={r} onClick={() => toggle(r)}
+            title={deBaja ? 'Ya no es del equipo: tocá para sacarlo' : undefined}
             style={{
               padding: '6px 14px', borderRadius: 999, cursor: 'pointer', fontSize: '.85rem',
-              border: '1px solid ' + (on ? 'var(--azul-claro)' : 'var(--borde)'),
-              background: on ? 'var(--azul-claro)' : 'transparent',
+              border: '1px solid ' + (deBaja ? 'var(--rojo)' : on ? 'var(--azul-claro)' : 'var(--borde)'),
+              background: deBaja ? 'var(--rojo)' : on ? 'var(--azul-claro)' : 'transparent',
               color: on ? '#fff' : 'var(--texto)', fontWeight: on ? 700 : 500,
             }}
-          >{on ? '✓ ' : ''}{r}</button>
+          >{on ? '✓ ' : ''}{r}{deBaja ? ' (de baja)' : ''}</button>
         )
       })}
     </div>
@@ -90,7 +94,7 @@ function SelectorResponsables({ seleccion, onChange, roster = RESPONSABLES_LOGIS
 
 export default function LogisticaTareas({
   origen = 'logistica',
-  roster = RESPONSABLES_LOGISTICA,
+  roster: rosterProp,
   esEncargado,
   tituloAlta = 'Nueva tarea logística',
 }: {
@@ -100,6 +104,10 @@ export default function LogisticaTareas({
   tituloAlta?: string
 } = {}) {
   const { usuario } = useAuth()
+  // v2.71: el equipo de logística sale de la tabla que edita Lorenzo. Despacho
+  // sigue pasando su lista fija por props.
+  const { activos: equipoLog } = useRosterLogistica()
+  const roster = rosterProp ?? equipoLog
   // "Encargado" = quien puede crear/editar/borrar (Giuliano en logística, Melany en
   // despacho). v1.43: el super admin (Gerencia) siempre tiene esos permisos.
   const esGiuliano = esSuperAdmin(usuario) || (esEncargado ?? (usuario?.usuario === 'giuliano_logistica'))

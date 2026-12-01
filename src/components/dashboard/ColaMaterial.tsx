@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
 import type { Tarea, Parada, SolicitudLogistica, EstadoSolicitudLog } from '../../types'
-import { sectorById, causaLabel, esCausaLogistica, ESTADOS_SOLICITUD_LOG, RESPONSABLES_LOGISTICA } from '../../types'
+import { sectorById, causaLabel, esCausaLogistica, ESTADOS_SOLICITUD_LOG } from '../../types'
+import { useRosterLogistica } from '../../logistica/useRosterLogistica'
+import { rosterConSeleccion } from '../../logistica/personal'
 import { fmtDur, hhmm } from '../../lib/time'
 import { minutosLaboralesLogistica } from '../../lib/calendario'
 import { guardarSolicitudLogistica } from '../../sync/syncEngine'
@@ -16,6 +18,7 @@ export default function ColaMaterial() {
   const tareas = useLiveQuery(() => db.tareas.toArray(), []) ?? []
   const maquinas = useLiveQuery(() => db.maquinas.toArray(), []) ?? []
   const solicitudes = useLiveQuery(() => db.solicitudesLogistica.toArray(), []) ?? []
+  const { activos: equipo } = useRosterLogistica()   // v2.71: equipo editable
 
   const [ahora, setAhora] = useState(() => Date.now())
   useEffect(() => { const id = setInterval(() => setAhora(Date.now()), 30000); return () => clearInterval(id) }, [])
@@ -71,7 +74,8 @@ export default function ColaMaterial() {
             <select className="input" value={sol?.asignado ?? ''}
               onChange={(e) => actualizar(t, p, { asignado: e.target.value || undefined, estado: e.target.value && estado === 'pendiente' ? 'en_camino' : estado })}>
               <option value="">— Sin asignar —</option>
-              {RESPONSABLES_LOGISTICA.map((r) => <option key={r} value={r}>{r}</option>)}
+              {rosterConSeleccion(equipo, sol?.asignado ? [sol.asignado] : []).map(({ nombre, deBaja }) =>
+                <option key={nombre} value={nombre}>{nombre}{deBaja ? ' (de baja)' : ''}</option>)}
             </select>
 
             <div className="cola-acciones">
