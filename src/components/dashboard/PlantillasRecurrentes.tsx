@@ -4,6 +4,7 @@ import { db } from '../../db/dexie'
 import type { PlantillaRecurrente, PrioridadLog } from '../../types'
 import { PRIORIDADES_LOG, RESPONSABLES_LOGISTICA, DIAS_SEMANA, diasLabel } from '../../types'
 import { guardarPlantilla, eliminarPlantilla } from '../../sync/syncEngine'
+import { rosterConSeleccion } from '../../logistica/personal'
 
 // Selector de días L→D (mismo look que las chips de la app).
 export function SelectorDias({ seleccion, onChange }: { seleccion: number[]; onChange: (v: number[]) => void }) {
@@ -31,16 +32,18 @@ function SelectorResp({ seleccion, onChange, roster }: { seleccion: string[]; on
   const toggle = (r: string) => onChange(seleccion.includes(r) ? seleccion.filter((x) => x !== r) : [...seleccion, r])
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-      {roster.map((r) => {
+      {/* v2.71: alguien de baja que sigue en la plantilla aparece marcado, para poder sacarlo. */}
+      {rosterConSeleccion(roster, seleccion).map(({ nombre: r, deBaja }) => {
         const on = seleccion.includes(r)
         return (
           <button type="button" key={r} onClick={() => toggle(r)}
+            title={deBaja ? 'Ya no es del equipo: tocá para sacarlo de la plantilla' : undefined}
             style={{
               padding: '6px 14px', borderRadius: 999, cursor: 'pointer', fontSize: '.85rem',
-              border: '1px solid ' + (on ? 'var(--azul-claro)' : 'var(--borde)'),
-              background: on ? 'var(--azul-claro)' : 'transparent', color: on ? '#fff' : 'var(--texto)', fontWeight: on ? 700 : 500,
+              border: '1px solid ' + (deBaja ? 'var(--rojo)' : on ? 'var(--azul-claro)' : 'var(--borde)'),
+              background: deBaja ? 'var(--rojo)' : on ? 'var(--azul-claro)' : 'transparent', color: on ? '#fff' : 'var(--texto)', fontWeight: on ? 700 : 500,
             }}
-          >{on ? '✓ ' : ''}{r}</button>
+          >{on ? '✓ ' : ''}{r}{deBaja ? ' (de baja)' : ''}</button>
         )
       })}
     </div>

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
-import { SECTORES, sectorById, nombreSemielaborado, RESPONSABLES_LOGISTICA, type SectorId } from '../../types'
+import { SECTORES, sectorById, nombreSemielaborado, type SectorId } from '../../types'
+import { useRosterLogistica } from '../../logistica/useRosterLogistica'
 import { descripcionSemiTarea } from '../../data/catalogo'
 import { formatoCantidad, recetaPorArticulo } from '../../lib/materiales'
 import {
@@ -57,6 +58,7 @@ export default function MaterialesPorEstacion() {
   const [sector, setSector] = useState<'todos' | SectorId>('todos')
   const [horizonte, setHorizonte] = useState('manana')
   const [responsable, setResponsable] = useState('')
+  const { activos: equipo } = useRosterLogistica()   // v2.71: equipo editable
   const [guardando, setGuardando] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
 
@@ -132,7 +134,7 @@ export default function MaterialesPorEstacion() {
         {puedeOperar && (
           <select className="input" value={responsable} onChange={(e) => setResponsable(e.target.value)} style={{ maxWidth: 220 }} title="Quién prepara">
             <option value="">Prepara: {usuario?.nombre ?? 'yo'}</option>
-            {RESPONSABLES_LOGISTICA.map((r) => <option key={r} value={r}>Prepara: {r}</option>)}
+            {equipo.map((r) => <option key={r} value={r}>Prepara: {r}</option>)}
           </select>
         )}
       </div>

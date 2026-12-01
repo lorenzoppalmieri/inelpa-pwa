@@ -8,6 +8,7 @@ import type { IndicadorSGO, MedicionIndicadorSGO } from '../sgo/indicadores'
 import type { ControlProgramadoSGO, EjecucionControlSGO } from '../sgo/controles'
 import { activarPonerseAlDia, desactivarPonerseAlDia, ponerseAlDiaTareas } from './ponerseAlDia'
 import { traerTodoDeEstricto } from '../lib/supabaseFetch'
+import { personalFromRow, personalToRow, type PersonalLogistica, type PersonalLogisticaRow } from '../logistica/personal'
 import { registrarError } from '../lib/registroErrores'
 import type { ActividadAgendaISO } from '../sgo/agendaISO'
 import type { ComentarioTareaSGO, TareaSGO } from '../sgo/tareasSGO'
@@ -250,6 +251,13 @@ export async function fetchInicial(rol?: Rol): Promise<'ok' | 'sin_sesion' | 'er
         ? await traerTabla<ParadaRow>('paradas')
         : await traerParadasDe(tareasRows.map((t) => t.id))
 
+    // v2.71 — equipo de logística. Consulta ESTRICTA (null = falló): si no
+    // llega, el equipo conserva la lista que tenía en vez de quedarse con la
+    // de respaldo del código (que todavía tiene gente que ya no está).
+    // Se lanza acá y se espera más abajo: corre en paralelo con el resto.
+    const personalLogP = traerTodoDeEstricto<PersonalLogisticaRow>('logistica_personal', () =>
+      sb.from('logistica_personal').select('*').order('id') as unknown as ConsultaPaginable<PersonalLogisticaRow>, 1)
+
     const [maqs, usrs, uss, ords, semis, objs, tlog, slog, fers, auss, cortes, msgs, lects, ests, desp, flts, labs, plts, eventosSgo, accionesSgo, indicadoresSgo, medicionesSgo, auditoriaSgo, controlesSgo, ejecucionesSgo, agendaIso, tareasSgo, comentariosTareasSgo, dtec, eppCol, eppEnt, eppSol, eppReg, recetas, preps, artsSap] = await Promise.all([
       traerTodo('maquinas'),
       supabase.from('usuarios').select('id, nombre, usuario, rol, grupo_nomina, activo'),
@@ -347,6 +355,12 @@ export async function fetchInicial(rol?: Rol): Promise<'ok' | 'sin_sesion' | 'er
     if (eppEnt.data) await db.entregasEpp.bulkPut((eppEnt.data as EntregaEppRow[]).map(entregaEppFromRow))
     if (eppSol.data) await db.solicitudesEpp.bulkPut((eppSol.data as SolicitudEppRow[]).map(solicitudEppFromRow))
     if (eppReg.data) await db.reglasEpp.bulkPut((eppReg.data as ReglaEppRow[]).map(reglaEppFromRow))
+
+    const personalLog = await personalLogP
+    if (personalLog) {
+      await db.personalLogistica.clear()
+      await db.personalLogistica.bulkPut(personalLog.map(personalFromRow))
+    }
 
     if (dtec.data) {
       const filas = (dtec.data as Record<string, unknown>[]).map((f, i) => ({
@@ -637,6 +651,11 @@ async function onReglaEppChange(payload: Payload) {
   await db.reglasEpp.put(reglaEppFromRow(payload.new as unknown as ReglaEppRow))
 }
 
+async function onPersonalLogisticaChange(payload: Payload) {
+  if (payload.eventType === 'DELETE') { await db.personalLogistica.delete((payload.old as { id: string }).id); return }
+  await db.personalLogistica.put(personalFromRow(payload.new as unknown as PersonalLogisticaRow))
+}
+
 // v2.45 — hasta ahora las tablas de EPP no tenían tiempo real: una autorización
 // de HyS o una anulación no llegaba a la tablet del pañol hasta volver a entrar.
 function suscribirRealtimeEpp() {
@@ -647,6 +666,9 @@ function suscribirRealtimeEpp() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'epp_entregas' }, onEntregaEppChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'epp_solicitudes' }, onSolicitudEppChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'epp_reglas' }, onReglaEppChange)
+    // v2.71: el equipo de logística viaja por este canal aparte por la misma
+    // razón que EPP: si la tabla no existe todavía, no corta el canal principal.
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'logistica_personal' }, onPersonalLogisticaChange)
     .subscribe((estado) => {
       if (estado === 'CHANNEL_ERROR') console.warn('[sync] tiempo real de EPP no disponible (¿falta correr el SQL de EPP?)')
     })
@@ -899,6 +921,7 @@ async function empujar(op: SyncOp): Promise<EmpujeResultado> {
         : op.entidad === 'entrega_epp' ? 'epp_entregas'
         : op.entidad === 'solicitud_epp' ? 'epp_solicitudes'
         : op.entidad === 'regla_epp' ? 'epp_reglas'
+        : op.entidad === 'personal_logistica' ? 'logistica_personal'
         : 'paradas'
       const { error } = await supabase.from(tabla).delete().eq('id', op.entidadId)
       if (error) return fallo(`delete ${op.entidad}`, error.message)
@@ -966,6 +989,11 @@ async function empujar(op: SyncOp): Promise<EmpujeResultado> {
       case 'entrega_epp': {
         const { error } = await supabase.from('epp_entregas').upsert(entregaEppToRow(op.payload as EntregaEpp), { onConflict: 'id' })
         if (error) return fallo('upsert entrega_epp', error.message)
+        return OK_EMPUJE
+      }
+      case 'personal_logistica': {
+        const { error } = await supabase.from('logistica_personal').upsert(personalToRow(op.payload as PersonalLogistica), { onConflict: 'id' })
+        if (error) return fallo('upsert personal_logistica', error.message)
         return OK_EMPUJE
       }
       case 'regla_epp': {
@@ -1612,4 +1640,11 @@ export async function guardarReglaEpp(g: ReglaEpp): Promise<void> {
 export async function eliminarReglaEpp(g: ReglaEpp): Promise<void> {
   await db.reglasEpp.delete(g.id)
   await encolar({ entidad: 'regla_epp', entidadId: g.id, tipo: 'delete', payload: { id: g.id } })
+}
+
+// v2.71 — alta / baja / orden del equipo de logística (solo Lorenzo). Nunca se
+// borra una persona: la baja es activo = false (ver src/logistica/personal.ts).
+export async function guardarPersonalLogistica(p: PersonalLogistica): Promise<void> {
+  await db.personalLogistica.put(p)
+  await encolar({ entidad: 'personal_logistica', entidadId: p.id, tipo: 'upsert', payload: p })
 }

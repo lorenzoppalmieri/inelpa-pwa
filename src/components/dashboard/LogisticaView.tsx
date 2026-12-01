@@ -13,6 +13,8 @@ import { esSuperAdmin } from '../../auth/roles'
 import CubicajeCarga from '../logistica/CubicajeCarga'
 import EppView from '../logistica/EppView'
 import MaterialesPorEstacion from '../logistica/MaterialesPorEstacion'
+import EquipoLogistica from '../logistica/EquipoLogistica'
+import { usuarioEsLorenzo } from '../../sgo/permisos'
 
 // ============================================================
 // Vista LOGISTICA (v1.47) — UN SOLO módulo, "Logística", a cargo de Giuliano.
@@ -109,7 +111,11 @@ export default function LogisticaView() {
         )}
 
         {pestania === 'gantt' ? <LogisticaGantt />
-          : pestania === 'tareas' ? <LogisticaTareas />
+          : pestania === 'tareas' ? <>
+              {/* v2.71: alta/baja del equipo del pañol. Solo Lorenzo. */}
+              {usuarioEsLorenzo(usuario?.usuario ?? '') && <EquipoLogistica />}
+              <LogisticaTareas />
+            </>
           : pestania === 'materiales' ? <MaterialesPorEstacion />
           : pestania === 'cubicaje' ? <CubicajeCarga />
           : pestania === 'epp' ? <EppView />

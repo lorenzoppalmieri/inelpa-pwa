@@ -630,6 +630,8 @@ export const PRIORIDADES_LOG: { id: PrioridadLog; label: string }[] = [
   { id: 'baja', label: 'Baja' },
 ]
 // Equipo de logistica (responsables asignables). No son cuentas de login.
+// v2.71: es solo el RESPALDO. El equipo real vive en la tabla logistica_personal
+// y lo edita Lorenzo; ver src/logistica/personal.ts (rosterLogistica).
 export const RESPONSABLES_LOGISTICA: string[] = [
   'Guillermo', 'Maximiliano', 'Juan', 'Lucas', 'Enzo', 'Orlando',
 ]
@@ -1443,7 +1445,7 @@ export function mensajeEsPara(m: Mensaje, u: { id: string; rol: Rol; sectores: S
 // Cola de sincronizacion: cada cambio offline se encola y se empuja al backend.
 export interface SyncOp {
   id: string
-  entidad: 'tarea' | 'parada' | 'orden' | 'semielaborado' | 'objetivo' | 'tarea_logistica' | 'solicitud_logistica' | 'preparacion_material' | 'feriado' | 'ausencia' | 'corte_luz' | 'mensaje' | 'mensaje_lectura' | 'estandar' | 'despacho' | 'flete' | 'laboratorio' | 'plantilla_recurrente' | 'evento_sgo' | 'accion_sgo' | 'indicador_sgo' | 'medicion_indicador_sgo' | 'control_programado_sgo' | 'ejecucion_control_sgo' | 'agenda_iso' | 'tarea_sgo' | 'comentario_tarea_sgo' | 'colaborador_epp' | 'entrega_epp' | 'solicitud_epp' | 'regla_epp'
+  entidad: 'tarea' | 'parada' | 'orden' | 'semielaborado' | 'objetivo' | 'tarea_logistica' | 'solicitud_logistica' | 'preparacion_material' | 'feriado' | 'ausencia' | 'corte_luz' | 'mensaje' | 'mensaje_lectura' | 'estandar' | 'despacho' | 'flete' | 'laboratorio' | 'plantilla_recurrente' | 'evento_sgo' | 'accion_sgo' | 'indicador_sgo' | 'medicion_indicador_sgo' | 'control_programado_sgo' | 'ejecucion_control_sgo' | 'agenda_iso' | 'tarea_sgo' | 'comentario_tarea_sgo' | 'colaborador_epp' | 'entrega_epp' | 'solicitud_epp' | 'regla_epp' | 'personal_logistica'
   entidadId: string
   tipo: 'upsert' | 'delete'
   payload: unknown
