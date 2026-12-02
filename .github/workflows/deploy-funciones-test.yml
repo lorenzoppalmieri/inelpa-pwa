@@ -1,0 +1,70 @@
+# ============================================================
+# DEPLOY DE LAS FUNCIONES DE SAP A INELPA-TEST (v2.72)
+#
+# Cada vez que se sube a la rama `staging` un cambio en supabase/functions,
+# GitHub despliega sap-articulos y sap-ordenes en el proyecto de TEST.
+#
+# POR QUÉ EXISTE: en la PC de Lorenzo, Windows (Control inteligente de
+# aplicaciones) bloquea el ejecutable de la CLI de Supabase ("Una directiva de
+# Control de aplicaciones bloqueó este archivo"), así que el deploy no se puede
+# hacer desde ahí. Acá corre en un servidor Linux de GitHub.
+#
+# NECESITA: el secreto SUPABASE_ACCESS_TOKEN en GitHub
+# (repositorio > Settings > Secrets and variables > Actions).
+# Es un token personal de la cuenta de Supabase (Account > Access Tokens).
+#
+# PRODUCCIÓN NO SE TOCA DESDE ACÁ: el proyecto está fijo en INELPA-TEST.
+# ============================================================
+name: Deploy funciones SAP a INELPA-TEST
+
+on:
+  push:
+    branches: [staging]
+    paths:
+      - 'supabase/functions/**'
+      - '.github/workflows/deploy-funciones-test.yml'
+
+# Dos pushes seguidos no despliegan en paralelo.
+concurrency:
+  group: deploy-funciones-test
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: chdzcymppxpkrivgzyrc   # INELPA-TEST
+    steps:
+      - name: Bajar el código
+        uses: actions/checkout@v4
+
+      - name: Controlar que esté el token
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::error::Falta el secreto SUPABASE_ACCESS_TOKEN en GitHub (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      # Antes de desplegar, los tests del contrato con SAP: si fallan, no se
+      # despliega nada y la función que está andando queda como estaba.
+      - name: Preparar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Tests del contrato con SAP
+        run: npx vitest run supabase
+
+      - name: Preparar la CLI de Supabase
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Deploy sap-articulos
+        run: supabase functions deploy sap-articulos --no-verify-jwt --project-ref "$PROJECT_REF"
+
+      - name: Deploy sap-ordenes
+        run: supabase functions deploy sap-ordenes --no-verify-jwt --project-ref "$PROJECT_REF"
