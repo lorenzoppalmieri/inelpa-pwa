@@ -29,6 +29,26 @@ describe('validarArticulo', () => {
     if (r.ok) expect(r.valor.bom).toEqual([{ itemCode: 'BOBALT0000109', quantity: 1, uom: 'UN' }])
   })
 
+  it('v2.72: la línea de receta acepta el método de emisión (M manual / B automático)', () => {
+    const r = validarArticulo(articuloOk({ bom: [
+      { itemCode: 'PARDIS0000001', quantity: 1, uom: 'UN', issueMethod: 'M' },
+      { itemCode: 'BULVAR0000002', quantity: 0.83, uom: 'Metros', issueMethod: 'b' },
+      { itemCode: 'ACCNIP0000002', quantity: 1, uom: 'UN', issueMethod: 'im_Backflush' },
+      { itemCode: 'ALAALU0000016', quantity: 34.6, uom: 'Kilogramos' },
+    ] }))
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.valor.bom?.map((l) => l.issueMethod)).toEqual(['M', 'B', 'B', undefined])
+      expect(r.valor.bom?.[3]).not.toHaveProperty('issueMethod')   // no vino: no se toca
+    }
+  })
+
+  it('v2.72: un método de emisión desconocido se rechaza con el motivo', () => {
+    const r = validarArticulo(articuloOk({ bom: [{ itemCode: 'PARDIS0000001', quantity: 1, issueMethod: 'X' }] }))
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.errores.join(' ')).toContain('bom[0].issueMethod')
+  })
+
   it('v2.65: la línea de receta acepta la descripción del insumo (opcional)', () => {
     const r = validarArticulo(articuloOk({ bom: [
       { itemCode: 'ALAALU0000016', quantity: 34.6, uom: 'Kilogramos', itemName: '  Alambre de Aluminio Esmaltado D: 2.10mm ' },

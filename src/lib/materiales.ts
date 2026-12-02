@@ -28,6 +28,8 @@ export interface MaterialCalculado {
   unidad: string
   /** Tiene receta propia en SAP: no sale del pañol, sale de otra OF. */
   esSemielaborado: boolean
+  /** v2.72: en SAP se emite a mano antes del recibo (método de emisión 'M'). */
+  emisionManual: boolean
 }
 
 const UNIDADES: Record<string, string> = {
@@ -85,6 +87,7 @@ export function materialesDeTarea(
     cantidad: red(l.cantidad * n),
     unidad: unidadCorta(l.uom),
     esSemielaborado: l.esSemielaborado,
+    emisionManual: l.metodoEmision === 'M',
   })))
 }
 

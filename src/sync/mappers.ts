@@ -176,6 +176,7 @@ export interface LineaRecetaRow {
   uom: string | null
   child_name: string | null
   child_con_receta: boolean | null
+  metodo_emision?: string | null   // v2.72 (sin el SQL v2.72 no viene)
 }
 
 export function lineaRecetaFromRow(r: LineaRecetaRow): LineaReceta {
@@ -189,6 +190,7 @@ export function lineaRecetaFromRow(r: LineaRecetaRow): LineaReceta {
     uom: u(r.uom),
     childName: u(r.child_name),
     esSemielaborado: !!r.child_con_receta,
+    metodoEmision: r.metodo_emision === 'M' || r.metodo_emision === 'B' ? r.metodo_emision : undefined,
   }
 }
 

@@ -95,3 +95,20 @@ describe('formato', () => {
     expect(l).toMatchObject({ cantidad: 24.6, childName: undefined, esSemielaborado: false })
   })
 })
+
+describe('v2.72 — método de emisión', () => {
+  it('marca los componentes de emisión manual y la fila de la vista lo trae', () => {
+    const recetas = recetaPorArticulo([
+      { ...L('PARDIS0000130', 'PRESUP0000126', 0, 2, 'Unidad', 'Prensayugo', true), metodoEmision: 'M' },
+      { ...L('PARDIS0000130', 'BULARA0000006', 1, 32, 'Unidad', 'Arandela'), metodoEmision: 'B' },
+      L('PARDIS0000130', 'ALAALU0000016', 2, 1, 'Kilogramos'),
+    ])
+    const m = materialesDeTarea({ componenteCodigo: 'PARDIS0000130', cantidad: 1 }, recetas)
+    expect(m.map((x) => x.emisionManual)).toEqual([true, false, false])
+    const fila = { id: 'A|B|1', parent_code: 'A', child_code: 'B', ocurrencia: 1, linea: 0, cantidad: 1, uom: 'UN', child_name: 'x', child_con_receta: false }
+    expect(lineaRecetaFromRow({ ...fila, metodo_emision: 'M' }).metodoEmision).toBe('M')
+    expect(lineaRecetaFromRow({ ...fila, metodo_emision: null }).metodoEmision).toBeUndefined()
+    expect(lineaRecetaFromRow(fila).metodoEmision).toBeUndefined()   // base sin el SQL v2.72
+  })
+})
+

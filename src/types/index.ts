@@ -382,6 +382,9 @@ export interface LineaReceta {
   uom?: string             // Unidad, Kilogramos, Metros, Litros...
   childName?: string       // vacío si SAP todavía no mandó ese artículo
   esSemielaborado: boolean // el material tiene receta propia (sale de otra OF)
+  // v2.72: método de emisión en SAP. 'M' = manual (se emite antes del recibo),
+  // 'B' = automático (SAP lo consume al recibir). undefined = no informado.
+  metodoEmision?: 'M' | 'B'
 }
 
 // ============================================================

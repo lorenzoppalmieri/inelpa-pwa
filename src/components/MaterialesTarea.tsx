@@ -42,6 +42,8 @@ export default function MaterialesTarea({ tarea }: { tarea: Tarea }) {
                 <td style={{ whiteSpace: 'normal' }}>
                   {m.nombre}
                   {m.esSemielaborado && <span className="meta"> · semielaborado</span>}
+                  {/* v2.72: en SAP se emite a mano antes del recibo de producción. */}
+                  {m.emisionManual && <span className="prep-chip hoy" style={{ marginLeft: 6 }} title="En SAP este componente se emite a mano antes del recibo">Emisión manual</span>}
                   {m.nombre !== m.codigo && <div className="meta">{m.codigo}</div>}
                 </td>
                 <td className="num">{formatoCantidad(m.cantidad)} {m.unidad}</td>

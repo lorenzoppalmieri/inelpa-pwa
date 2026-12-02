@@ -37,6 +37,26 @@ export interface LineaReceta {
    * código suelto. Si el artículo existe en el maestro, manda el maestro.
    */
   itemName?: string
+  /**
+   * v2.72 (opcional): método de emisión del componente en la receta de SAP.
+   * 'M' = manual (hay que emitirlo antes del recibo, con lote si maneja lote).
+   * 'B' = automático / notificación (SAP lo consume solo al recibir).
+   */
+  issueMethod?: 'M' | 'B'
+}
+
+/**
+ * v2.72: método de emisión. Acepta el código de la tabla (ITT1.IssueMthd: M/B)
+ * y los nombres del Service Layer (im_Manual / im_Backflush). null = no vino.
+ */
+function metodoEmision(x: unknown, campo: string, errores: string[]): 'M' | 'B' | null {
+  if (x === undefined || x === null || (typeof x === 'string' && x.trim() === '')) return null
+  if (typeof x !== 'string') { errores.push(`${campo}: tiene que ser "M" (manual) o "B" (automático)`); return null }
+  const v = x.trim().toLowerCase()
+  if (v === 'm' || v === 'im_manual' || v === 'manual') return 'M'
+  if (v === 'b' || v === 'im_backflush' || v === 'backflush') return 'B'
+  errores.push(`${campo}: tiene que ser "M" (manual) o "B" (automático) (llegó ${JSON.stringify(x)})`)
+  return null
 }
 
 export interface ArticuloSap {
@@ -193,8 +213,16 @@ export function validarArticulo(raw: unknown): Validacion<ArticuloSap> {
         const qty = numeroPositivo(l.quantity, `${p}.quantity`, errores)
         const lUom = texto(l.uom, `${p}.uom`, errores, { max: 20 })
         const lName = texto(l.itemName, `${p}.itemName`, errores, { max: 200 })
+        const lMetodo = metodoEmision(l.issueMethod, `${p}.issueMethod`, errores)
         if (code && itemCode && code === itemCode) errores.push(`${p}: un artículo no puede ser componente de sí mismo`)
-        if (code && qty !== null) bom!.push(lName ? { itemCode: code, quantity: qty, uom: lUom, itemName: lName } : { itemCode: code, quantity: qty, uom: lUom })
+        if (code && qty !== null) {
+          // Los campos opcionales solo viajan si vinieron: un envío sin ellos
+          // queda igual que antes y la base conserva lo que ya tenía.
+          const linea: LineaReceta = { itemCode: code, quantity: qty, uom: lUom }
+          if (lName) linea.itemName = lName
+          if (lMetodo) linea.issueMethod = lMetodo
+          bom!.push(linea)
+        }
       })
     }
   }
