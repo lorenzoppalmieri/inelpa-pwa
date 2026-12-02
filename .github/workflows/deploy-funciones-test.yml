@@ -63,13 +63,15 @@ jobs:
         with:
           version: latest
 
+      # `--yes`: la CLI nueva pide confirmar el deploy y en GitHub no hay nadie
+      # para contestar ("Confirmation required ... Re-run with --yes").
       # Si el deploy falla, las últimas líneas del error se publican como
       # "anotación" del run: se ven en la página del run sin abrir el paso, y
       # se pueden leer por la API pública de GitHub.
       - name: Deploy sap-articulos
         run: |
           set -o pipefail
-          supabase functions deploy sap-articulos --no-verify-jwt --project-ref "$PROJECT_REF" 2>&1 | tee deploy.log || {
+          supabase functions deploy sap-articulos --no-verify-jwt --project-ref "$PROJECT_REF" --yes 2>&1 | tee deploy.log || {
             echo "::error title=Deploy sap-articulos::$(tail -n 15 deploy.log | tr '\n' ' ' | cut -c1-900)"
             exit 1
           }
@@ -77,7 +79,7 @@ jobs:
       - name: Deploy sap-ordenes
         run: |
           set -o pipefail
-          supabase functions deploy sap-ordenes --no-verify-jwt --project-ref "$PROJECT_REF" 2>&1 | tee deploy.log || {
+          supabase functions deploy sap-ordenes --no-verify-jwt --project-ref "$PROJECT_REF" --yes 2>&1 | tee deploy.log || {
             echo "::error title=Deploy sap-ordenes::$(tail -n 15 deploy.log | tr '\n' ' ' | cut -c1-900)"
             exit 1
           }
