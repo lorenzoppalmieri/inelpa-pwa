@@ -431,6 +431,9 @@ export interface OrdenProduccion {
   sapDocNum?: string       // número visible de la OF en SAP
   sapParentDocEntry?: number // OF del transformador, si es la de un semielaborado
   itemCode?: string        // ItemCode SAP del artículo a fabricar
+  // v2.74: unidad de medida de la OF en SAP (Unidad, Kilogramos, Metros...).
+  // Si no es "unidad" (o la cantidad trae decimales), se reparte con decimales.
+  sapUom?: string
 }
 
 // Producto semielaborado (ej. bobina terminada antes del montaje).

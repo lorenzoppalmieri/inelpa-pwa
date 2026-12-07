@@ -35,6 +35,19 @@ export function cantidadTarea(t: Pick<Tarea, 'cantidad'>): number {
  * v2.56: Montaje PA SÍ admite cantidad. Con SAP la parte activa es un
  * semielaborado más (OF de 100 partes activas repartidas entre estaciones).
  */
+/**
+ * v2.74: ¿la OF se reparte con decimales? Sí cuando SAP la mide en kg, metros,
+ * litros... (no en unidades) o cuando la cantidad ya viene con decimales
+ * (976.4). Una OF de 100 bobinas sigue yendo en enteros.
+ */
+const UOM_UNIDAD = /^(u|un|und|uni|unid|unidad|unidades|pza|pieza|piezas|c\/u)\.?$/i
+export function ofAdmiteDecimales(orden?: Pick<OrdenProduccion, 'cantidad' | 'sapUom'>): boolean {
+  if (!orden) return false
+  if (!Number.isInteger(Number(orden.cantidad))) return true
+  const uom = orden.sapUom?.trim()
+  return !!uom && !UOM_UNIDAD.test(uom)
+}
+
 export function admiteCantidad(sectorId: SectorId): boolean {
   return sectorId !== 'montaje_po_dist' && sectorId !== 'montaje_po_rural'
 }

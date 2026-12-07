@@ -3,6 +3,7 @@ import type { OrdenProduccion, Tarea } from '../../types'
 import { sectorById } from '../../types'
 import { SIN_PADRE, gruposReparto, type GrupoReparto, type ItemReparto } from '../../lib/arbolOF'
 import { fechaCorta } from '../../lib/time'
+import { sufijoUnidad } from '../../lib/materiales'
 
 // ============================================================
 // v2.69 — REPARTIR OF DE SAP POR TRANSFORMADOR (Planificación > Asignar tareas)
@@ -107,6 +108,7 @@ function Grupo({ g, abierto, onAlternar, verRepartidas, seleccionadaId, onElegir
 
 function Fila({ i, seleccionada, onElegir }: { i: ItemReparto; seleccionada: boolean; onElegir: (ordenId: string, pendiente: number) => void }) {
   const o = i.orden
+  const uom = sufijoUnidad(o.sapUom) // v2.74: kg / m
   return (
     <div className={'reparto-item' + (seleccionada ? ' seleccionada' : '')} style={{ paddingLeft: 10 + Math.max(0, i.nivel - 1) * 18 }}>
       <div style={{ minWidth: 0 }}>
@@ -117,7 +119,7 @@ function Fila({ i, seleccionada, onElegir }: { i: ItemReparto; seleccionada: boo
       </div>
       <div className="reparto-saldo">
         {i.pendiente > 0
-          ? <>Pendiente <strong>{i.pendiente}</strong> de {i.total}{i.asignado > 0 && <div className="meta">{i.asignado} ya asignada(s)</div>}</>
+          ? <>Pendiente <strong>{i.pendiente}{uom}</strong> de {i.total}{uom}{i.asignado > 0 && <div className="meta">{i.asignado}{uom} ya asignado</div>}</>
           : <span style={{ color: 'var(--estado-fin)' }}>✓ Repartida</span>}
       </div>
       <button className="btn btn-primary" disabled={i.pendiente === 0} onClick={() => onElegir(o.id, i.pendiente)}>

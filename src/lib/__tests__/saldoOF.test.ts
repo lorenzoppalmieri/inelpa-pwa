@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { OrdenProduccion, Tarea } from '../../types'
 import {
-  admiteCantidad, cantidadTarea, esOfSap, saldoOfSap, estandarPorUnidadMin, estandarTotalMin, saldoSemielaborado,
+  admiteCantidad, cantidadTarea, esOfSap, ofAdmiteDecimales, saldoOfSap, estandarPorUnidadMin, estandarTotalMin, saldoSemielaborado,
   sectorTieneSemielaborado, semielaboradosAsignables, semielaboradosDeOrden, validarCantidad,
 } from '../saldoOF'
 import { tareaFromRow, tareaToRow } from '../../sync/mappers'
@@ -183,3 +183,30 @@ describe('OF de SAP: 1 OF = 1 artículo = 1 saldo por etapa', () => {
   })
 })
 
+
+// ============================================================
+// v2.74 — OF de SAP en kg / metros (DocEntry 545: 976.4; 546: 310.72).
+// ============================================================
+describe('OF con decimales (kg / metros)', () => {
+  const ofKg: OrdenProduccion = { ...ofBobinas, id: 'of-kg', sapDocEntry: 546, cantidad: 310.72, sapUom: 'Kilogramos', itemCode: 'AISPAP0000014' }
+
+  it('se reparte con decimales si la unidad no es "unidad" o la cantidad trae decimales', () => {
+    expect(ofAdmiteDecimales(ofKg)).toBe(true)
+    expect(ofAdmiteDecimales({ cantidad: 40, sapUom: 'Metros' })).toBe(true)
+    expect(ofAdmiteDecimales({ cantidad: 27.11 })).toBe(true)
+    expect(ofAdmiteDecimales({ cantidad: 100, sapUom: 'Unidad' })).toBe(false)
+    expect(ofAdmiteDecimales({ cantidad: 100, sapUom: 'UN' })).toBe(false)
+    expect(ofAdmiteDecimales({ cantidad: 100 })).toBe(false)
+    expect(ofAdmiteDecimales(undefined)).toBe(false)
+  })
+
+  it('valida contra el saldo con decimales y el saldo cierra en 0 exacto', () => {
+    expect(validarCantidad('100,5', 310.72, true)).toEqual({ ok: true, cantidad: 100.5 })
+    expect(validarCantidad('100.5', 310.72, false).ok).toBe(false)
+    expect(validarCantidad('310.73', 310.72, true).ok).toBe(false)
+    const ts = [tarea('of-kg', 'AISPAP0000014', 100.5), tarea('of-kg', 'AISPAP0000014', 210.22)]
+    const s = saldoSemielaborado(ofKg, 'AISPAP0000014', ts)
+    expect(s.restante).toBe(0)
+    expect(s.asignado).toBe(310.72)
+  })
+})

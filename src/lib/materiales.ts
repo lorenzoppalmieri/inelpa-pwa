@@ -42,6 +42,16 @@ export function unidadCorta(uom?: string): string {
   return UNIDADES[uom.trim().toLowerCase()] ?? uom
 }
 
+/**
+ * v2.74: sufijo de unidad para mostrar al lado de la cantidad de una OF
+ * (" kg", " m"). Vacío si es por unidad o no se sabe: "100" se entiende solo.
+ */
+export function sufijoUnidad(uom?: string): string {
+  if (!uom?.trim()) return ''
+  const u = unidadCorta(uom)
+  return u === 'u.' ? '' : ` ${u}`
+}
+
 const red = (n: number) => Math.round(n * 1000) / 1000
 
 /** Cantidad legible: hasta 2 decimales, con coma (24,6 · 738 · 0,25). */

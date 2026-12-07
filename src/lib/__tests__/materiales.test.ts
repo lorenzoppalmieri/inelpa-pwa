@@ -112,3 +112,14 @@ describe('v2.72 — método de emisión', () => {
   })
 })
 
+
+describe('v2.74: sufijo de unidad de una OF', () => {
+  it('kg y m se muestran; unidad o vacío no', async () => {
+    const { sufijoUnidad } = await import('../materiales')
+    expect(sufijoUnidad('Kilogramos')).toBe(' kg')
+    expect(sufijoUnidad('Metros')).toBe(' m')
+    expect(sufijoUnidad('Unidad')).toBe('')
+    expect(sufijoUnidad(undefined)).toBe('')
+    expect(sufijoUnidad('  ')).toBe('')
+  })
+})

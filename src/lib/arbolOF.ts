@@ -71,7 +71,9 @@ export function pendienteDeReparto(o: OfSap, tareas: Tarea[]): { sectorSugerido?
     porArea.set(a, (porArea.get(a) ?? 0) + (Number(t.cantidad) > 0 ? Number(t.cantidad) : 1))
   }
   const asignado = Math.max(0, ...porArea.values())
-  return { total: o.cantidad, asignado, pendiente: Math.max(0, o.cantidad - asignado) }
+  // v2.74: OF con decimales (kg / m): redondeo para que 310.72 - 310.72 dé 0 y no 1e-13.
+  const pendiente = Math.max(0, Math.round((o.cantidad - asignado) * 1000) / 1000)
+  return { total: o.cantidad, asignado, pendiente }
 }
 
 /** ¿El artículo es un transformador terminado? (su OF es una padre aunque no tenga hijas) */

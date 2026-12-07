@@ -85,3 +85,13 @@ describe('OF padre de una tarea (trazabilidad)', () => {
     expect(ofPadreDe(bt, [...ORDENES, bt])?.id).toBe('pt')
   })
 })
+
+describe('v2.74: OF en kg / metros', () => {
+  it('lo repartido con decimales deja el pendiente en 0 exacto (sin 1e-13)', () => {
+    const malla = of('kg', 546, 'ZZSINSECTOR001', { cantidad: 310.72, sapUom: 'Kilogramos' })
+    const t1 = { ...tarea(malla, 'corte_conformado', 100.5) }
+    const t2 = { ...tarea(malla, 'corte_conformado', 210.22) }
+    const p = pendienteDeReparto(malla, [t1, t2])
+    expect(p.pendiente).toBe(0)
+  })
+})

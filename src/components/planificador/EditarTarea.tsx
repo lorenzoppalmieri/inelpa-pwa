@@ -5,9 +5,10 @@ import type { Tarea } from '../../types'
 import { sectorById, maquinaSirveSector, operariosParaSector } from '../../types'
 import type { Maquina, Usuario } from '../../types'
 import {
-  admiteCantidad, cantidadTarea, esOfSap, estandarPorUnidadMin, estandarTotalMin, saldoOfSap,
+  admiteCantidad, cantidadTarea, esOfSap, estandarPorUnidadMin, estandarTotalMin, ofAdmiteDecimales, saldoOfSap,
   sectorTieneSemielaborado, semielaboradosAsignables, validarCantidad,
 } from '../../lib/saldoOF'
+import { sufijoUnidad } from '../../lib/materiales'
 import { guardarTarea } from '../../sync/syncEngine'
 import { isoWeek } from '../../lib/time'
 import { recuperacionDiariaVigente } from '../../lib/calendario'
@@ -64,6 +65,9 @@ export default function EditarTarea({ tarea, maquinas, usuarios, onClose }: {
     : semiSel?.saldo
   const conCantidad = esFabricacion && !tarea.esPrototipo && !!saldoSel && admiteCantidad(tarea.sectorId)
   const cantidadNum = conCantidad ? Number(cantidad.replace(',', '.')) || 0 : cantidadTarea(tarea)
+  // v2.74: OF de SAP en kg / metros -> se reparte con decimales.
+  const decimales = ofAdmiteDecimales(ofSap)
+  const unidadOf = sufijoUnidad(ofSap?.sapUom)
 
   const maquinasOpc = useMemo(
     () => maquinas.filter((m) => m.activo && maquinaSirveSector(m, tarea.sectorId)),
@@ -88,7 +92,7 @@ export default function EditarTarea({ tarea, maquinas, usuarios, onClose }: {
     if (conCantidad && saldoSel) {
       const cambio = componenteCodigo !== (tarea.componenteCodigo ?? '') || cantidad.trim() !== String(cantidadTarea(tarea))
       if (cambio) {
-        const v = validarCantidad(cantidad, saldoSel.restante)
+        const v = validarCantidad(cantidad, saldoSel.restante, decimales)
         if (!v.ok) { setError(v.error); return }
         cant = v.cantidad
       }
@@ -166,11 +170,11 @@ export default function EditarTarea({ tarea, maquinas, usuarios, onClose }: {
             {/* v2.55: cantidad de esta tarea. El tope es el saldo de la OF sin contar esta tarea. */}
             {conCantidad && saldoSel && (
               <>
-                <label className="meta">Cantidad</label>
-                <input className="input" type="number" min={1} step={1} max={saldoSel.restante}
+                <label className="meta">Cantidad{unidadOf ? ` (${unidadOf.trim()})` : ''}</label>
+                <input className="input" type="number" min={decimales ? 0.001 : 1} step={decimales ? 'any' : 1} max={saldoSel.restante}
                   value={cantidad} onChange={(e) => setCantidad(e.target.value)} style={{ width: '100%', marginBottom: 2 }} />
                 <div className="meta" style={{ marginBottom: 10 }}>
-                  Disponible para esta tarea: hasta <strong>{saldoSel.restante}</strong> de {saldoSel.total} (lo demás ya está en otras tareas).
+                  Disponible para esta tarea: hasta <strong>{saldoSel.restante}{unidadOf}</strong> de {saldoSel.total}{unidadOf} (lo demás ya está en otras tareas).
                 </div>
               </>
             )}

@@ -25,9 +25,10 @@ import { potenciaKVA } from '../../lib/potencia'
 import { recuperacionDiariaVigente } from '../../lib/calendario'
 import { etiquetaOrden, ordenesAsignables, ordenesRecientesPrimero } from '../../lib/ordenesAsignables'
 import {
-  admiteCantidad, cantidadTarea, esOfSap, estandarTotalMin, saldoOfSap, sectorTieneSemielaborado,
+  admiteCantidad, cantidadTarea, esOfSap, estandarTotalMin, ofAdmiteDecimales, saldoOfSap, sectorTieneSemielaborado,
   semielaboradosAsignables, semielaboradosDeOrden, validarCantidad,
 } from '../../lib/saldoOF'
+import { sufijoUnidad } from '../../lib/materiales'
 import { sectorSugeridoSap } from '../../lib/sectorSap'
 import MaterialesTarea from '../MaterialesTarea'
 import RepartoOF from './RepartoOF'
@@ -416,7 +417,7 @@ function PanelOrdenes() {
                 </h3>
                 <div className="meta">
                   {o.nroContrato ? <>Contrato {o.nroContrato} · </> : null}
-                  Material <strong>{materialLabel(o.material)}</strong> · Linea <strong>{o.linea}</strong> · Cantidad <strong>{o.cantidad}</strong> · Entrega <strong>{fechaCorta(o.fechaEntrega)}</strong>
+                  Material <strong>{materialLabel(o.material)}</strong> · Linea <strong>{o.linea}</strong> · Cantidad <strong>{o.cantidad}{sufijoUnidad(o.sapUom)}</strong> · Entrega <strong>{fechaCorta(o.fechaEntrega)}</strong>
                   {nTareas > 0 && <> · <strong>{nTareas}</strong> tarea(s)</>}
                 </div>
               </div>
@@ -790,6 +791,9 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
   // Montaje PO: una tarea = un transformador (ver admiteCantidad).
   const conCantidad = !!saldoActual && admiteCantidad(sectorId)
   const cantidadNum = conCantidad ? Number(cantidad.replace(',', '.')) || 0 : 1
+  // v2.74: OF de SAP en kg / metros -> se reparte con decimales.
+  const decimales = ofAdmiteDecimales(ofSap)
+  const unidadOf = sufijoUnidad(ofSap?.sapUom)
 
   // v1.16: ¿la OF tiene semielaborados para este sector? Si los tiene, elegir uno
   // es OBLIGATORIO (no se puede planificar fabricacion "suelta").
@@ -881,10 +885,10 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
     let cant = 1
     if (!esRep && !esProtoTarea && saldoActual) {
       if (conCantidad) {
-        const v = validarCantidad(cantidad, saldoActual.restante)
+        const v = validarCantidad(cantidad, saldoActual.restante, decimales)
         if (!v.ok) { setMsg(v.error); return }
         cant = v.cantidad
-      } else if (saldoActual.restante < 1) {
+      } else if (saldoActual.restante <= 0) {
         setMsg(ofSap ? 'Esta OF ya está asignada completa en esta etapa.' : 'Este semielaborado ya está asignado completo en la OF.'); return
       }
     }
@@ -1475,14 +1479,14 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
           {/* v2.55: cuántas unidades del semielaborado lleva esta tarea. Tope = saldo de la OF. */}
           {conCantidad && saldoActual && saldoActual.restante > 0 && (
             <div className="field">
-              <label>Cantidad a asignar *</label>
-              <input className="input" type="number" min={1} step={1} max={saldoActual.restante}
+              <label>Cantidad a asignar{unidadOf ? ` (${unidadOf.trim()})` : ''} *</label>
+              <input className="input" type="number" min={decimales ? 0.001 : 1} step={decimales ? 'any' : 1} max={saldoActual.restante}
                 value={cantidad} onChange={(e) => setCantidad(e.target.value)} />
               <div className="meta" style={{ marginTop: 2 }}>
                 {cantidadNum > saldoActual.restante
-                  ? <span style={{ color: 'var(--estado-parada, #dc2626)' }}>Supera lo pendiente ({saldoActual.restante}).</span>
-                  : <>Quedarían {Math.max(0, saldoActual.restante - cantidadNum)} por asignar.</>}
-                {' '}<button type="button" className="btn-link" onClick={() => setCantidad(String(saldoActual.restante))}>Asignar todo ({saldoActual.restante})</button>
+                  ? <span style={{ color: 'var(--estado-parada, #dc2626)' }}>Supera lo pendiente ({saldoActual.restante}{unidadOf}).</span>
+                  : <>Quedarían {Math.max(0, Math.round((saldoActual.restante - cantidadNum) * 1000) / 1000)}{unidadOf} por asignar.</>}
+                {' '}<button type="button" className="btn-link" onClick={() => setCantidad(String(saldoActual.restante))}>Asignar todo ({saldoActual.restante}{unidadOf})</button>
               </div>
             </div>
           )}

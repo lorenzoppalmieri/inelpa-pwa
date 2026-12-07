@@ -130,10 +130,22 @@ describe('validarOrden', () => {
     }
   })
 
-  it('rechaza cantidades no enteras: una orden de 2,5 bobinas no existe', () => {
-    const r = validarOrden(ordenOk({ plannedQty: 2.5 }))
-    expect(r.ok).toBe(false)
-    if (!r.ok) expect(r.id).toBe(425)
+  it('v2.74: acepta cantidades con decimales (OF en kg o metros: 976.4, "310.72")', () => {
+    const a = validarOrden(ordenOk({ plannedQty: 976.4, uom: 'Kilogramos' }))
+    expect(a.ok && a.valor.plannedQty).toBe(976.4)
+    const b = validarOrden(ordenOk({ plannedQty: '310.72' }))
+    expect(b.ok && b.valor.plannedQty).toBe(310.72)
+    // Ruido de coma flotante de SAP: se redondea a 6 decimales.
+    const c = validarOrden(ordenOk({ plannedQty: 0.1 + 0.2 }))
+    expect(c.ok && c.valor.plannedQty).toBe(0.3)
+  })
+
+  it('rechaza cantidad cero, negativa, no numérica o faltante', () => {
+    for (const plannedQty of [0, -1, 'abc', undefined, null, '']) {
+      const r = validarOrden(ordenOk({ plannedQty }))
+      expect(r.ok, `plannedQty=${String(plannedQty)}`).toBe(false)
+      if (!r.ok) expect(r.id).toBe(425)
+    }
   })
 
   it('rechaza fechas imposibles y fecha de entrega faltante', () => {
@@ -251,7 +263,7 @@ describe('crearHandler (semantica HTTP)', () => {
       { nombre: 'sap-ordenes', claveLista: 'ordenes', claveId: 'docEntry', palabraRechazo: 'rechazada', validar: validarOrden, idDe: (o) => o.docEntry },
       { tokenEsperado: TOKEN, escribir: creadas(), log: (l) => lineas.push(l) },
     )
-    await h(post({ ordenes: [ordenOk({ docEntry: 1 }), ordenOk({ docEntry: 2, plannedQty: 2.5 }), ordenOk({ docEntry: 3, status: 'P' })] }))
+    await h(post({ ordenes: [ordenOk({ docEntry: 1 }), ordenOk({ docEntry: 2, plannedQty: 0 }), ordenOk({ docEntry: 3, status: 'P' })] }))
     expect(lineas[0]).toMatch(/recibidos=3 rechazados=2/)
     expect(lineas[1]).toMatch(/^\[sap-ordenes\] rechazo docEntry=2: plannedQty/)
     expect(lineas[2]).toMatch(/^\[sap-ordenes\] rechazo docEntry=3: status/)

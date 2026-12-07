@@ -163,6 +163,7 @@ export interface OrdenRow {
   sap_doc_num?: string | null
   sap_parent_abs_entry?: number | null
   item_code?: string | null
+  sap_uom?: string | null // v2.74
 }
 
 // v2.57: fila de la vista v_receta_materiales (docs/supabase_materiales_receta_v2.57.sql).
@@ -689,7 +690,9 @@ export function ordenFromRow(r: OrdenRow): OrdenProduccion {
     modelo: r.modelo,
     material: r.material as MaterialBobina,
     linea: r.linea as LineaProduccion,
-    cantidad: r.cantidad,
+    // v2.74: la columna pasó a numeric (OF en kg/m). Number() por las dudas de
+    // que algún cliente la devuelva como texto.
+    cantidad: Number(r.cantidad),
     fechaEntrega: r.fecha_entrega ?? '',
     creada: u(r.creada_en),
     origen: r.origen === 'sap' ? 'sap' : r.origen === 'pwa' ? 'pwa' : undefined,
@@ -697,6 +700,7 @@ export function ordenFromRow(r: OrdenRow): OrdenProduccion {
     sapDocNum: u(r.sap_doc_num),
     sapParentDocEntry: r.sap_parent_abs_entry ?? undefined,
     itemCode: u(r.item_code),
+    sapUom: u(r.sap_uom),
   }
 }
 

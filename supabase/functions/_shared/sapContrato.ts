@@ -13,8 +13,9 @@
 //   * Un booleano puede llegar como true, "Y" o "tYES" (formato del Service Layer).
 //   * Una fecha puede llegar como "2026-11-06" o "2026-11-06T00:00:00Z";
 //     se toma la parte de fecha tal cual, sin convertir zona horaria.
-// Pero una cantidad 2.5 en una orden, una fecha 2026-02-30 o un estado que
-// no sea "liberada" se rechazan con un motivo claro.
+// Pero una cantidad 0 o negativa, una fecha 2026-02-30 o un estado que
+// no sea "liberada" se rechazan con un motivo claro. (Desde la v2.74 la
+// cantidad de una orden puede tener decimales: OF en kg o metros.)
 //
 // Ver docs/ALAMO_plan_endpoints_fase1.md (rev. 2) y
 //     docs/supabase_integracion_sap_v2.40.sql.
@@ -245,7 +246,11 @@ export function validarOrden(raw: unknown): Validacion<OrdenSap> {
   const docNum = texto(raw.docNum, 'docNum', errores, { max: 50 })
   const parentDocEntry = enteroPositivo(raw.parentDocEntry, 'parentDocEntry', errores, false)
   const itemCode = texto(raw.itemCode, 'itemCode', errores, { requerido: true, max: MAX_CODIGO })
-  const plannedQty = enteroPositivo(raw.plannedQty, 'plannedQty', errores, true)
+  // v2.74: con decimales. Las OF de semielaborados que se miden en kg o metros
+  // (aislaciones, cortes) llegan con 976.4 o 27.11; antes se rechazaban.
+  // Se redondea a 6 decimales para limpiar el ruido de coma flotante.
+  const qty = numeroPositivo(raw.plannedQty, 'plannedQty', errores)
+  const plannedQty = qty === null ? null : Math.round(qty * 1e6) / 1e6
   const uom = texto(raw.uom, 'uom', errores, { max: 20 })
   const dueDate = fecha(raw.dueDate, 'dueDate', errores, true)
   const startDate = fecha(raw.startDate, 'startDate', errores, false)
