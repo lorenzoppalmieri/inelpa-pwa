@@ -31,6 +31,7 @@ import {
 import { sectorSugeridoSap } from '../../lib/sectorSap'
 import MaterialesTarea from '../MaterialesTarea'
 import RepartoOF from './RepartoOF'
+import EnviosSap from './EnviosSap'
 import { ofPadreDe } from '../../lib/arbolOF'
 
 // v2.24: sectores donde el transformador queda ENCUBADO. El promedio de potencia
@@ -80,7 +81,7 @@ function resumenCarga(tareas: Tarea[], pred: (t: Tarea) => boolean): { total: nu
 // Todo se persiste offline-first (IndexedDB + cola de sync).
 // ============================================================
 
-type SubVista = 'ordenes' | 'asignar' | 'feriados' | 'ausentismo' | 'corte_luz'
+type SubVista = 'ordenes' | 'asignar' | 'feriados' | 'ausentismo' | 'corte_luz' | 'sap'
 
 export default function PlanificacionView({ focoTareaId, onFocoConsumido, soloLectura = false }: {
   focoTareaId?: string | null
@@ -129,6 +130,8 @@ function PlanificacionEditable({ focoTareaId, onFocoConsumido, permisos, usuario
         {/* v2.12: lo carga el planificador, no hace falta permiso especial:
             registrar un corte no reescribe el desempeño de nadie, lo protege. */}
         {!soloReparacion && <button className={'tab' + (sub === 'corte_luz' ? ' active' : '')} onClick={() => setSub('corte_luz')}>⚡ Corte de luz</button>}
+        {/* v2.73: recibos de producción que la PWA le manda a SAP (vía el worker). */}
+        {!soloReparacion && <button className={'tab' + (sub === 'sap' ? ' active' : '')} onClick={() => setSub('sap')}>🔄 Envíos a SAP</button>}
       </div>
 
       {sub === 'ordenes' && !soloReparacion && <PanelOrdenes />}
@@ -138,6 +141,7 @@ function PlanificacionEditable({ focoTareaId, onFocoConsumido, permisos, usuario
           seleccionada y le sacan el permiso, no tiene que poder seguir cargando. */}
       {sub === 'ausentismo' && !soloReparacion && puedeAusencias && <PanelAusentismo />}
       {sub === 'corte_luz' && !soloReparacion && <PanelCorteLuz />}
+      {sub === 'sap' && !soloReparacion && <EnviosSap />}
     </div>
   )
 }

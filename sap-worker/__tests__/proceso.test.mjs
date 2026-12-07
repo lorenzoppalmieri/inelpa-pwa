@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest'
+import { procesar } from '../proceso.mjs'
+import { ServiceLayer } from '../serviceLayer.mjs'
+
+// ============================================================
+// v2.73 — Un movimiento de punta a punta contra un SAP SIMULADO.
+// El SAP falso registra cada request y responde según la ruta.
+// ============================================================
+const ID = '3f1c2a5e-8b7d-4c1a-9e2f-0a1b2c3d4e5f'
+const MOV = {
+  id: ID, docEntry: 317, docNum: '206', itemCode: 'TTD13V0000070', cantidad: 1, almacen: 'ALM03', serie: '999',
+  fechaDoc: '2026-12-07', intentos: 1, emisiones: [],
+  lotesComponentes: [{ itemCode: 'PARDIS0000130', lote: '001' }], componentesConLote: ['PARDIS0000130'],
+}
+const OF = {
+  AbsoluteEntry: 317, DocumentNumber: 206, ProductionOrderStatus: 'boposReleased',
+  ProductionOrderLines: [
+    { LineNumber: 2, ItemNo: 'PARDIS0000130', BaseQuantity: 1, PlannedQuantity: 1, IssuedQuantity: 0, Warehouse: 'ALM07', ProductionOrderIssueType: 'im_Manual' },
+    { LineNumber: 3, ItemNo: 'BULBUL0000020', BaseQuantity: 27, PlannedQuantity: 27, IssuedQuantity: 0, Warehouse: 'ALM03', ProductionOrderIssueType: 'im_Backflush' },
+  ],
+}
+
+function sapFalso(respuestas = {}) {
+  const pedidos = []
+  return {
+    pedidos,
+    pedir: async (metodo, ruta, cuerpo) => {
+      pedidos.push({ metodo, ruta, cuerpo })
+      for (const [patron, resp] of Object.entries(respuestas)) {
+        if (`${metodo} ${ruta}`.startsWith(patron)) return typeof resp === 'function' ? resp(cuerpo) : resp
+      }
+      if (metodo === 'GET' && ruta.startsWith('/ProductionOrders(')) return { status: 200, data: OF }
+      if (metodo === 'POST' && ruta === '/InventoryGenExits') return { status: 201, data: { DocEntry: 172, DocNum: 99 } }
+      if (metodo === 'POST' && ruta === '/InventoryGenEntries') return { status: 201, data: { DocEntry: 116, DocNum: 27 } }
+      if (metodo === 'GET') return { status: 200, data: { value: [] } }
+      return { status: 500, data: null }
+    },
+  }
+}
+const nada = () => {}
+
+describe('procesar un recibo', () => {
+  it('caso B completo: emite la parte activa con su lote y después recibe el trafo con su serie', async () => {
+    const sap = sapFalso()
+    const r = await procesar(sap, MOV, nada)
+    expect(r).toEqual({
+      resultado: 'ok', sapDocEntry: 116, sapDocNum: 27,
+      emisiones: [{ itemCode: 'PARDIS0000130', lote: '001', cantidad: 1, docEntry: 172, docNum: 99 }],
+    })
+    expect(sap.pedidos.map((p) => `${p.metodo} ${p.ruta.split('?')[0]}`))
+      .toEqual(['GET /ProductionOrders(317)', 'POST /InventoryGenExits', 'POST /InventoryGenEntries'])
+    expect(sap.pedidos[2].cuerpo.DocumentLines[0].SerialNumbers).toEqual([{ InternalSerialNumber: '999', Quantity: 1 }])
+  })
+
+  it('falta stock (-5002): queda en error con la explicación, y conserva la emisión ya hecha', async () => {
+    const sap = sapFalso({
+      'POST /InventoryGenEntries': { status: 400, data: { error: { code: '-5002', message: "would not cause the item's inventory to fall below zero" } } },
+    })
+    const r = await procesar(sap, MOV, nada)
+    expect(r.resultado).toBe('error')
+    expect(r.errorCodigo).toBe('-5002')
+    expect(r.errorMensaje).toContain('Falta stock')
+    expect(r.emisiones).toHaveLength(1)   // al reintentar no se vuelve a emitir la parte activa
+  })
+
+  it('al reintentar, no repite la emisión que ya estaba hecha', async () => {
+    const sap = sapFalso()
+    const r = await procesar(sap, { ...MOV, emisiones: [{ itemCode: 'PARDIS0000130', docNum: 99 }] }, nada)
+    expect(r.resultado).toBe('ok')
+    expect(sap.pedidos.filter((p) => p.ruta === '/InventoryGenExits')).toHaveLength(0)
+  })
+
+  it('si un intento anterior pudo haber llegado, primero busca en SAP y no duplica', async () => {
+    const sap = sapFalso({ 'GET /InventoryGenEntries': { status: 200, data: { value: [{ DocEntry: 116, DocNum: 27 }] } } })
+    const r = await procesar(sap, { ...MOV, intentos: 2 }, nada)
+    expect(r).toMatchObject({ resultado: 'ok', sapDocNum: 27 })
+    expect(sap.pedidos.some((p) => p.metodo === 'POST')).toBe(false)
+  })
+
+  it('si no puede verificar, no manda nada y lo marca "incierto" para revisar a mano', async () => {
+    const sap = sapFalso({ 'GET /InventoryGenEntries': { status: 400, data: { error: { message: 'filtro no soportado' } } } })
+    const r = await procesar(sap, { ...MOV, intentos: 2 }, nada)
+    expect(r.resultado).toBe('incierto')
+    expect(sap.pedidos.some((p) => p.metodo === 'POST')).toBe(false)
+  })
+
+  it('componente manual con lote desconocido: no emite ni recibe', async () => {
+    const sap = sapFalso()
+    const r = await procesar(sap, { ...MOV, lotesComponentes: [] }, nada)
+    expect(r).toMatchObject({ resultado: 'error', errorCodigo: 'FALTA_LOTE' })
+    expect(sap.pedidos.some((p) => p.metodo === 'POST')).toBe(false)
+  })
+
+  it('OF no liberada en SAP: error claro, sin mandar nada', async () => {
+    const sap = sapFalso({ 'GET /ProductionOrders(': { status: 200, data: { ...OF, ProductionOrderStatus: 'boposClosed' } } })
+    const r = await procesar(sap, MOV, nada)
+    expect(r).toMatchObject({ resultado: 'error', errorCodigo: 'OF_NO_LIBERADA' })
+  })
+
+  it('sin red: se reintenta solo', async () => {
+    const sap = sapFalso({ 'GET /ProductionOrders(': { status: 0, data: { error: { message: 'Sin conexión con SAP: ETIMEDOUT' } } } })
+    expect((await procesar(sap, MOV, nada)).resultado).toBe('reintentar')
+  })
+})
+
+describe('sesión del Service Layer', () => {
+  // Se reemplaza `crudo` (la llamada HTTP) para simular a SAP.
+  class SlFalso extends ServiceLayer {
+    constructor(respuestas) { super({ url: 'https://sap:50000/b1s/v2', companyDB: 'SI_INELPA', usuario: 'pwa', clave: 'x' }); this.r = respuestas; this.llamadas = [] }
+    async crudo(metodo, ruta) {
+      this.llamadas.push(`${metodo} ${ruta}`)
+      return this.r.shift()
+    }
+  }
+  const login = { status: 200, data: { SessionTimeout: 30 }, setCookie: ['B1SESSION=abc; path=/b1s/v2; Secure', 'ROUTEID=.node1; path=/b1s', 'OTRA=1'] }
+
+  it('inicia sesión la primera vez y guarda solo las cookies de SAP', async () => {
+    const sl = new SlFalso([login, { status: 200, data: { value: [] } }])
+    await sl.pedir('GET', '/ProductionOrders?$top=1')
+    expect(sl.llamadas).toEqual(['POST /Login', 'GET /ProductionOrders?$top=1'])
+    expect(sl.cookies).toBe('B1SESSION=abc; ROUTEID=.node1')
+  })
+
+  it('si la sesión venció, vuelve a iniciar sesión y repite UNA vez', async () => {
+    const vencida = { status: 401, data: { error: { code: 301, message: 'Invalid session' } } }
+    const sl = new SlFalso([login, vencida, login, { status: 201, data: { DocNum: 27 } }])
+    const r = await sl.pedir('POST', '/InventoryGenEntries', {})
+    expect(r.status).toBe(201)
+    expect(sl.llamadas).toEqual(['POST /Login', 'POST /InventoryGenEntries', 'POST /Login', 'POST /InventoryGenEntries'])
+  })
+
+  it('si el login falla (clave incorrecta), devuelve ese error sin insistir', async () => {
+    const sl = new SlFalso([{ status: 401, data: { error: { code: 100000027, message: 'Fail to get DB Credentials' } }, setCookie: [] }])
+    const r = await sl.pedir('GET', '/ProductionOrders')
+    expect(r.status).toBe(401)
+    expect(sl.llamadas).toEqual(['POST /Login'])
+  })
+})

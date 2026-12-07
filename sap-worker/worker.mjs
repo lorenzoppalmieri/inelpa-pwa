@@ -1,0 +1,175 @@
+// ============================================================
+// WORKER DE SAP — movimientos de producción PWA -> SAP B1 (v2.73)
+//
+// Corre en una PC de INELPA que llega al Service Layer (sapha-inelpa:50000).
+// Cada N segundos:
+//   1. pide a Supabase (Edge Function sap-movimientos) los recibos pendientes;
+//   2. por cada uno: lee la OF en SAP, emite los componentes manuales (caso B)
+//      y hace el recibo de producción (caso A);
+//   3. informa el resultado (N° de documento de SAP, o el error).
+//
+// Uso (desde esta carpeta):
+//   node worker.mjs                    -> queda corriendo
+//   node worker.mjs --una-vez          -> una pasada y termina (para el Programador de tareas)
+//   node worker.mjs --probar-conexion  -> prueba Supabase y SAP, sin mandar nada
+//
+// Configuración: config.json (copiar de config.example.json). NO se sube al
+// repositorio: tiene la clave de SAP y el token del worker. Ver README.md.
+// ============================================================
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import { fileURLToPath } from 'node:url'
+import { ServiceLayer } from './serviceLayer.mjs'
+import { explicarError } from './logica.mjs'
+import { procesar } from './proceso.mjs'
+
+const DIR = path.dirname(fileURLToPath(import.meta.url))
+const ARGS = new Set(process.argv.slice(2))
+const espera = (ms) => new Promise((r) => setTimeout(r, ms))
+
+// ---------------- configuración y log ----------------
+function cargarConfig() {
+  const ruta = process.env.SAP_WORKER_CONFIG || path.join(DIR, 'config.json')
+  if (!fs.existsSync(ruta)) {
+    console.error(`Falta ${ruta}. Copiá config.example.json como config.json y completalo (ver README.md).`)
+    process.exit(2)
+  }
+  // Se quita el BOM: el Bloc de notas y PowerShell 5.1 lo agregan al guardar en UTF-8
+  // y JSON.parse falla con "Unexpected token".
+  const cfg = JSON.parse(fs.readFileSync(ruta, 'utf8').replace(/^﻿/, ''))
+  // Los secretos también pueden venir por variable de entorno.
+  if (process.env.SAP_CLAVE) cfg.sapClave = process.env.SAP_CLAVE
+  if (process.env.SAP_WORKER_TOKEN) cfg.workerToken = process.env.SAP_WORKER_TOKEN
+  const faltan = ['supabaseFunctionsUrl', 'workerToken', 'sapUrl', 'sapCompanyDB', 'sapUsuario', 'sapClave']
+    .filter((k) => !cfg[k] || String(cfg[k]).includes('PEGAR'))
+  if (faltan.length) {
+    console.error(`config.json incompleto: ${faltan.join(', ')}`)
+    process.exit(2)
+  }
+  cfg.intervaloSegundos = Math.max(10, Number(cfg.intervaloSegundos) || 30)
+  cfg.nombreWorker = cfg.nombreWorker || os.hostname()
+  return cfg
+}
+
+function crearLog() {
+  const dir = path.join(DIR, 'logs')
+  fs.mkdirSync(dir, { recursive: true })
+  return (linea) => {
+    const ahora = new Date()
+    const texto = `${ahora.toLocaleString('es-AR')} | ${linea}`
+    console.log(texto)
+    try { fs.appendFileSync(path.join(dir, `worker-${ahora.toLocaleDateString('en-CA')}.log`), texto + os.EOL) } catch { /* sin log en disco: sigue */ }
+  }
+}
+
+// ---------------- puente con Supabase ----------------
+async function puente(cfg, cuerpo) {
+  try {
+    const r = await fetch(`${cfg.supabaseFunctionsUrl.replace(/\/+$/, '')}/sap-movimientos`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cfg.workerToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(cuerpo),
+      signal: AbortSignal.timeout(30000),
+    })
+    let data = null
+    try { data = await r.json() } catch { /* sin cuerpo */ }
+    return { status: r.status, data }
+  } catch (e) {
+    return { status: 0, data: { error: e instanceof Error ? e.message : String(e) } }
+  }
+}
+
+// ---------------- ciclo ----------------
+async function pasada(cfg, sl, log) {
+  const t = await puente(cfg, { accion: 'tomar', limite: 5, worker: cfg.nombreWorker })
+  if (t.status !== 200) {
+    log(`Supabase no respondió bien al pedir la cola (HTTP ${t.status}): ${JSON.stringify(t.data).slice(0, 300)}`)
+    return 0
+  }
+  const movs = Array.isArray(t.data?.movimientos) ? t.data.movimientos : []
+  for (const mov of movs) {
+    log(`OF ${mov.docNum ?? mov.docEntry} · ${mov.itemCode} x ${mov.cantidad}${mov.lote ? ` lote ${mov.lote}` : ''}${mov.serie ? ` serie ${mov.serie}` : ''} (intento ${mov.intentos})`)
+    let rep
+    try {
+      rep = await procesar(sl, mov, log)
+    } catch (e) {
+      rep = { resultado: 'reintentar', errorCodigo: 'WORKER', errorMensaje: `Error del worker: ${e instanceof Error ? e.message : String(e)}` }
+    }
+    log(`  -> ${rep.resultado}${rep.sapDocNum ? ` · recibo DocNum ${rep.sapDocNum}` : ''}${rep.errorMensaje ? ` · ${rep.errorMensaje}` : ''}`)
+    const inf = await puente(cfg, { accion: 'resultado', id: mov.id, ...rep })
+    if (inf.status !== 200) log(`  !! no se pudo informar el resultado a Supabase (HTTP ${inf.status}). El movimiento vuelve a la cola en 10 minutos y se verificará en SAP.`)
+  }
+  return movs.length
+}
+
+async function probarConexion(cfg, sl, log) {
+  log('1) Supabase (Edge Function sap-movimientos)...')
+  const p = await puente(cfg, { accion: 'ping' })
+  if (p.status === 400) log('   OK: la función responde y el token del worker es correcto.')
+  else if (p.status === 401) log('   ERROR: token del worker incorrecto (revisar workerToken y el secreto SAP_WORKER_TOKEN en Supabase).')
+  else log(`   ERROR: HTTP ${p.status} ${JSON.stringify(p.data).slice(0, 300)}`)
+
+  log(`2) SAP Service Layer (${cfg.sapUrl}, base ${cfg.sapCompanyDB}, usuario ${cfg.sapUsuario})...`)
+  const l = await sl.login()
+  if (l.status !== 200) {
+    log(`   ERROR al iniciar sesión: ${explicarError(l.status, l.data)}`)
+    log('   Si dice "Sin conexión": la PC no llega a sapha-inelpa:50000 (VPN / DNS / firewall).')
+    log('   Si menciona certificado (self signed / unable to verify): ver "Certificado" en README.md.')
+    return
+  }
+  log('   OK: sesión iniciada.')
+  const r = await sl.pedir('GET', '/ProductionOrders?$top=1&$select=AbsoluteEntry,DocumentNumber,ProductionOrderStatus&$orderby=AbsoluteEntry desc')
+  if (r.status === 200) log(`   OK: lectura de OF (última: ${JSON.stringify(r.data?.value?.[0] ?? null)}).`)
+  else log(`   ERROR al leer OF: ${explicarError(r.status, r.data)}`)
+  await sl.logout()
+}
+
+// Un solo worker por PC: si quedan dos andando, se pisarían.
+function tomarCandado(log) {
+  const ruta = path.join(DIR, 'worker.lock')
+  try {
+    const pid = Number(fs.readFileSync(ruta, 'utf8'))
+    if (pid && pid !== process.pid) {
+      try { process.kill(pid, 0); log(`Ya hay un worker corriendo (pid ${pid}). Este termina.`); process.exit(0) } catch { /* el viejo murió */ }
+    }
+  } catch { /* no había candado */ }
+  fs.writeFileSync(ruta, String(process.pid))
+  const soltar = () => { try { fs.unlinkSync(ruta) } catch { /* nada */ } }
+  process.on('exit', soltar)
+  process.on('SIGINT', () => process.exit(0))
+  process.on('SIGTERM', () => process.exit(0))
+}
+
+async function main() {
+  const cfg = cargarConfig()
+  const log = crearLog()
+  const sl = new ServiceLayer({
+    url: cfg.sapUrl, companyDB: cfg.sapCompanyDB, usuario: cfg.sapUsuario, clave: cfg.sapClave,
+    tlsInseguro: !!cfg.tlsInseguro, caCertificado: cfg.caCertificado || undefined, log,
+  })
+
+  if (ARGS.has('--probar-conexion')) { await probarConexion(cfg, sl, log); return }
+
+  tomarCandado(log)
+  if (ARGS.has('--una-vez')) {
+    const n = await pasada(cfg, sl, log)
+    log(`Pasada terminada: ${n} movimiento(s).`)
+    await sl.logout()
+    return
+  }
+
+  log(`Worker iniciado en ${cfg.nombreWorker}: revisa la cola cada ${cfg.intervaloSegundos} s.`)
+  for (;;) {
+    try {
+      // Mientras haya trabajo, sigue sin esperar; si no, duerme el intervalo.
+      const n = await pasada(cfg, sl, log)
+      if (n === 0) await espera(cfg.intervaloSegundos * 1000)
+    } catch (e) {
+      log(`Error inesperado: ${e instanceof Error ? e.message : String(e)}`)
+      await espera(cfg.intervaloSegundos * 1000)
+    }
+  }
+}
+
+main()

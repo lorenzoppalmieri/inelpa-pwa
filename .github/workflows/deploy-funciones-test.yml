@@ -2,7 +2,7 @@
 # DEPLOY DE LAS FUNCIONES DE SAP A INELPA-TEST (v2.72)
 #
 # Cada vez que se sube a la rama `staging` un cambio en supabase/functions,
-# GitHub despliega sap-articulos y sap-ordenes en el proyecto de TEST.
+# GitHub despliega sap-articulos, sap-ordenes y sap-movimientos en el proyecto de TEST.
 #
 # POR QUÉ EXISTE: en la PC de Lorenzo, Windows (Control inteligente de
 # aplicaciones) bloquea el ejecutable de la CLI de Supabase ("Una directiva de
@@ -81,5 +81,15 @@ jobs:
           set -o pipefail
           supabase functions deploy sap-ordenes --no-verify-jwt --project-ref "$PROJECT_REF" --yes 2>&1 | tee deploy.log || {
             echo "::error title=Deploy sap-ordenes::$(tail -n 15 deploy.log | tr '\n' ' ' | cut -c1-900)"
+            exit 1
+          }
+
+      # v2.73: puente del worker de SAP (recibos de producción). Usa su propio
+      # secreto, SAP_WORKER_TOKEN, cargado en Supabase.
+      - name: Deploy sap-movimientos
+        run: |
+          set -o pipefail
+          supabase functions deploy sap-movimientos --no-verify-jwt --project-ref "$PROJECT_REF" --yes 2>&1 | tee deploy.log || {
+            echo "::error title=Deploy sap-movimientos::$(tail -n 15 deploy.log | tr '\n' ' ' | cut -c1-900)"
             exit 1
           }

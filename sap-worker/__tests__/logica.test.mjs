@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest'
+import {
+  armarEmision, armarRecibo, clasificarError, comentarioRecibo, explicarError, filtroComentario, planEmisiones,
+} from '../logica.mjs'
+
+// ============================================================
+// v2.73 — Worker de SAP: cuerpos del Service Layer y decisiones.
+// Los ejemplos salen del documento de ALAMO (Alcance_ServiceLayerSAP_INELPA):
+//   caso A: OF 257 (DocEntry 425), VARVER0000015, ALM03
+//   caso B: OF 206 (DocEntry 317), PARDIS0000130 lote 001 en ALM07, serie 999
+// ============================================================
+const MOV_A = {
+  id: '3f1c2a5e-8b7d-4c1a-9e2f-0a1b2c3d4e5f', docEntry: 425, docNum: '257', itemCode: 'VARVER0000015',
+  cantidad: 1, almacen: 'ALM03', fechaDoc: '2026-12-07', intentos: 1, emisiones: [],
+  lotesComponentes: [], componentesConLote: [],
+}
+
+describe('recibo de producción (caso A)', () => {
+  it('arma el cuerpo del documento de ALAMO, con fecha y comentario propios', () => {
+    expect(armarRecibo(MOV_A)).toEqual({
+      DocDate: '2026-12-07',
+      Comments: 'PWA REC 3f1c2a5e-8b7d-4c1a-9e2f-0a1b2c3d4e5f',
+      DocumentLines: [{ BaseType: 202, BaseEntry: 425, Quantity: 1, WarehouseCode: 'ALM03', TransactionType: 'botrntComplete' }],
+    })
+  })
+
+  it('con lote (semielaborado que maneja lote) y con serie (transformador)', () => {
+    const conLote = armarRecibo({ ...MOV_A, cantidad: 3, lote: 'L-045' })
+    expect(conLote.DocumentLines[0].BatchNumbers).toEqual([{ BatchNumber: 'L-045', Quantity: 3 }])
+    const trafo = armarRecibo({ ...MOV_A, docEntry: 317, serie: '999' })
+    expect(trafo.DocumentLines[0].SerialNumbers).toEqual([{ InternalSerialNumber: '999', Quantity: 1 }])
+  })
+
+  it('sin almacén informado no manda WarehouseCode (SAP usa el de la OF)', () => {
+    expect(armarRecibo({ ...MOV_A, almacen: null }).DocumentLines[0]).not.toHaveProperty('WarehouseCode')
+  })
+})
+
+describe('emisiones manuales (caso B)', () => {
+  const OF_206 = {
+    ProductionOrderLines: [
+      { LineNumber: 0, ItemNo: 'BULBUL0000020', ItemType: 'pit_Item', BaseQuantity: 27, PlannedQuantity: 27, IssuedQuantity: 0, Warehouse: 'ALM03', ProductionOrderIssueType: 'im_Backflush' },
+      { LineNumber: 2, ItemNo: 'PARDIS0000130', ItemType: 'pit_Item', BaseQuantity: 1, PlannedQuantity: 1, IssuedQuantity: 0, Warehouse: 'ALM07', ProductionOrderIssueType: 'im_Manual' },
+      { LineNumber: 5, ItemNo: 'ACCMAY0000001', ItemType: 'pit_Item', BaseQuantity: 1, PlannedQuantity: 1, IssuedQuantity: 1, Warehouse: 'ALM03', ProductionOrderIssueType: 'im_Manual' },
+      { LineNumber: 9, ItemNo: 'MANOOBRA', ItemType: 'pit_Resource', BaseQuantity: 2, PlannedQuantity: 2, IssuedQuantity: 0, ProductionOrderIssueType: 'im_Manual' },
+    ],
+  }
+  const MOV_B = { ...MOV_A, docEntry: 317, docNum: '206', itemCode: 'TTD13V0000070', serie: '999',
+    lotesComponentes: [{ itemCode: 'PARDIS0000130', lote: '001' }], componentesConLote: ['PARDIS0000130'] }
+
+  it('emite solo los manuales pendientes, con el lote de la parte activa; los automáticos los hace SAP', () => {
+    expect(planEmisiones(MOV_B, OF_206)).toEqual({
+      emisiones: [{ itemCode: 'PARDIS0000130', baseLine: 2, cantidad: 1, almacen: 'ALM07', lote: '001' }],
+      faltanLote: [],
+    })
+  })
+
+  it('el cuerpo de la emisión es el del documento de ALAMO', () => {
+    const e = planEmisiones(MOV_B, OF_206).emisiones[0]
+    expect(armarEmision(MOV_B, e)).toEqual({
+      DocDate: '2026-12-07',
+      Comments: `PWA EMI ${MOV_B.id} PARDIS0000130`,
+      DocumentLines: [{ BaseType: 202, BaseEntry: 317, BaseLine: 2, Quantity: 1, WarehouseCode: 'ALM07', BatchNumbers: [{ BatchNumber: '001', Quantity: 1 }] }],
+    })
+  })
+
+  it('si el componente maneja lote y no se lo conoce, no emite nada y lo informa', () => {
+    expect(planEmisiones({ ...MOV_B, lotesComponentes: [] }, OF_206)).toEqual({ emisiones: [], faltanLote: ['PARDIS0000130'] })
+  })
+
+  it('un recibo parcial emite lo proporcional (3 de 10 unidades)', () => {
+    const of = { ProductionOrderLines: [
+      { LineNumber: 1, ItemNo: 'AISCAR0000028', BaseQuantity: 0.66, PlannedQuantity: 6.6, IssuedQuantity: 0, Warehouse: 'ALM05', ProductionOrderIssueType: 'im_Manual' },
+    ] }
+    expect(planEmisiones({ ...MOV_A, cantidad: 3 }, of).emisiones[0]).toMatchObject({ cantidad: 1.98 })
+  })
+
+  it('nunca emite más de lo pendiente, y no repite lo que ya emitió este movimiento', () => {
+    const of = { ProductionOrderLines: [
+      { LineNumber: 1, ItemNo: 'X', BaseQuantity: 2, PlannedQuantity: 10, IssuedQuantity: 9, ProductionOrderIssueType: 'im_Manual' },
+      { LineNumber: 2, ItemNo: 'Y', BaseQuantity: 1, PlannedQuantity: 5, IssuedQuantity: 0, ProductionOrderIssueType: 'im_Manual' },
+    ] }
+    const r = planEmisiones({ ...MOV_A, cantidad: 3, emisiones: [{ itemCode: 'Y' }] }, of)
+    expect(r.emisiones).toEqual([{ itemCode: 'X', baseLine: 1, cantidad: 1, almacen: undefined, lote: undefined }])
+  })
+})
+
+describe('errores del Service Layer', () => {
+  it('sesión vencida -> volver a iniciar sesión', () => {
+    expect(clasificarError(401, null)).toBe('sesion')
+    expect(clasificarError(400, { error: { code: 301, message: 'Invalid session or session already timeout.' } })).toBe('sesion')
+  })
+
+  it('red caída o SAP caído -> reintento automático', () => {
+    expect(clasificarError(0, null)).toBe('reintentar')
+    expect(clasificarError(502, null)).toBe('reintentar')
+  })
+
+  it('falta de stock (-5002) -> error de negocio, con explicación para planificación', () => {
+    const data = { error: { code: '-5002', details: [], message: "Make sure that the consumed quantity of the component item would not cause the item's inventory to fall below zero [IGE1.WhsCode][line: 2]" } }
+    expect(clasificarError(400, data)).toBe('negocio')
+    expect(explicarError(400, data, 'Recibo')).toContain('Falta stock de un componente en SAP')
+  })
+
+  it('el formato viejo del Service Layer (message.value) también se lee', () => {
+    expect(explicarError(400, { error: { code: -10, message: { lang: 'en-us', value: 'Batch number not found' } } })).toContain('Revisar el lote')
+  })
+})
+
+describe('anti-duplicados', () => {
+  it('el filtro por comentario escapa comillas', () => {
+    expect(filtroComentario(comentarioRecibo(MOV_A))).toBe(`Comments eq 'PWA REC ${MOV_A.id}'`)
+    expect(filtroComentario("a'b")).toBe("Comments eq 'a''b'")
+  })
+})

@@ -1,0 +1,12 @@
+{
+  "supabaseFunctionsUrl": "https://chdzcymppxpkrivgzyrc.supabase.co/functions/v1",
+  "workerToken": "PEGAR_EL_TOKEN_DEL_WORKER",
+  "sapUrl": "https://sapha-inelpa:50000/b1s/v2",
+  "sapCompanyDB": "SI_INELPA",
+  "sapUsuario": "pwa",
+  "sapClave": "PEGAR_LA_CLAVE_DEL_USUARIO_DE_SAP",
+  "tlsInseguro": false,
+  "caCertificado": "",
+  "intervaloSegundos": 30,
+  "nombreWorker": "PC-INELPA"
+}

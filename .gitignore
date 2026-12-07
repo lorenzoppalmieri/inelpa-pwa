@@ -38,3 +38,8 @@ vite.config.ts.timestamp-*.mjs
 # está vinculada ESTA compu. No van al repo: en otra compu podría quedar
 # apuntando a test o a producción sin que nadie lo note.
 supabase/.temp/
+
+# v2.73: worker de SAP. config.json tiene la clave de SAP y el token del worker: NUNCA al repo.
+sap-worker/config.json
+sap-worker/logs/
+sap-worker/worker.lock
