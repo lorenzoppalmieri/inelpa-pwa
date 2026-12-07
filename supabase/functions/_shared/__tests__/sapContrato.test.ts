@@ -245,6 +245,19 @@ describe('crearHandler (semantica HTTP)', () => {
     expect((await handler(corta).h(post({ ordenes: [ordenOk()] }))).status).toBe(500)
   })
 
+  it('deja en el log el motivo de cada rechazo (id + motivo, sin el token)', async () => {
+    const lineas: string[] = []
+    const h = crearHandler<OrdenSap>(
+      { nombre: 'sap-ordenes', claveLista: 'ordenes', claveId: 'docEntry', palabraRechazo: 'rechazada', validar: validarOrden, idDe: (o) => o.docEntry },
+      { tokenEsperado: TOKEN, escribir: creadas(), log: (l) => lineas.push(l) },
+    )
+    await h(post({ ordenes: [ordenOk({ docEntry: 1 }), ordenOk({ docEntry: 2, plannedQty: 2.5 }), ordenOk({ docEntry: 3, status: 'P' })] }))
+    expect(lineas[0]).toMatch(/recibidos=3 rechazados=2/)
+    expect(lineas[1]).toMatch(/^\[sap-ordenes\] rechazo docEntry=2: plannedQty/)
+    expect(lineas[2]).toMatch(/^\[sap-ordenes\] rechazo docEntry=3: status/)
+    expect(lineas.join('\n')).not.toContain(TOKEN)
+  })
+
   it('un lote todo valido responde ok=true', async () => {
     const body = await (await handler().h(post({ ordenes: [ordenOk({ docEntry: 10 }), ordenOk({ docEntry: 11 })] }))).json()
     expect(body).toMatchObject({ ok: true, recibidos: 2, procesados: 2, rechazados: 0 })

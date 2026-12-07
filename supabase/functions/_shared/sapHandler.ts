@@ -40,6 +40,8 @@ export interface Dependencias<T> {
 }
 
 const LARGO_MINIMO_TOKEN = 32
+/** Tope de líneas de rechazo por envío, para no inundar el log si llega un lote entero mal armado. */
+const MAX_RECHAZOS_EN_LOG = 20
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -131,6 +133,16 @@ export function crearHandler<T>(cfg: ConfigEndpoint<T>, deps: Dependencias<T>) {
     const rechazados = resultados.filter((r) => r.resultado === cfg.palabraRechazo)
     const reintentables = rechazados.filter((r) => r.reintentable === true).length
     log(`[${cfg.nombre}] recibidos=${lista.length} rechazados=${rechazados.length} reintentables=${reintentables} ms=${ahora() - t0}`)
+    // El motivo de cada rechazo también queda en el log de Supabase.
+    // Antes solo viajaba en la respuesta a SAP y desde acá no había forma de
+    // saber por qué una OF no entraba. Sin secretos: solo el id y el motivo.
+    for (const r of rechazados.slice(0, MAX_RECHAZOS_EN_LOG)) {
+      const motivo = String(r.motivo ?? '').replace(/\s+/g, ' ').slice(0, 300)
+      log(`[${cfg.nombre}] rechazo ${cfg.claveId}=${String(r[cfg.claveId] ?? '?').slice(0, 60)}: ${motivo}`)
+    }
+    if (rechazados.length > MAX_RECHAZOS_EN_LOG) {
+      log(`[${cfg.nombre}] ... y ${rechazados.length - MAX_RECHAZOS_EN_LOG} rechazos más`)
+    }
 
     return json(200, {
       ok: rechazados.length === 0,
