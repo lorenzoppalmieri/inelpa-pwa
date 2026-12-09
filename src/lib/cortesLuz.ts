@@ -48,9 +48,23 @@ export function cortesLuzCargados(): CorteLuz[] {
   return CORTES
 }
 
-/** ¿El corte alcanzó a ese sector? `sectores` vacío = toda la planta. */
-export function corteAfectaSector(c: CorteLuz, sectorId: SectorId): boolean {
-  return c.sectores.length === 0 || c.sectores.includes(sectorId)
+/** Sin sectores ni personas marcadas = el corte fue de toda la planta. */
+export function esCorteTotal(c: CorteLuz): boolean {
+  return c.sectores.length === 0 && (c.operarios ?? []).length === 0
+}
+
+/**
+ * ¿El corte alcanzó a esta tarea?
+ *
+ * v2.76: un corte parcial puede bajar solo algunas máquinas de un sector (p. ej.
+ * 3 de las 6 bobinadoras de Rural A.T.). Por eso, además de sectores enteros,
+ * el corte puede nombrar PERSONAS: le pega a la tarea si su sector está entero
+ * en el corte O si la ejecutaba una de esas personas.
+ */
+export function corteAfectaTarea(c: CorteLuz, t: Pick<Tarea, 'sectorId' | 'operarioId'>): boolean {
+  if (esCorteTotal(c)) return true
+  if (c.sectores.includes(t.sectorId as SectorId)) return true
+  return !!t.operarioId && (c.operarios ?? []).includes(t.operarioId)
 }
 
 const ms = (iso: string) => new Date(iso).getTime()
@@ -81,7 +95,7 @@ export function paradasDeCorte(t: Tarea, ahoraISO = new Date().toISOString()): P
 
   const out: Parada[] = []
   for (const c of CORTES) {
-    if (!corteAfectaSector(c, t.sectorId)) continue
+    if (!corteAfectaTarea(c, t)) continue
     const ini = Math.max(v.ini, ms(c.desde))
     const fin = Math.min(v.fin, ms(c.hasta))
     if (fin <= ini) continue // no se tocan
@@ -123,7 +137,7 @@ export function resumenDeCorte(c: CorteLuz, tareas: Tarea[], ahoraISO = new Date
   let minutosProductivosPerdidos = 0
 
   for (const t of tareas) {
-    if (!corteAfectaSector(c, t.sectorId)) continue
+    if (!corteAfectaTarea(c, t)) continue
     const v = ventanaDeTarea(t, ahoraISO)
     if (!v) continue
     const ini = Math.max(v.ini, ms(c.desde))
@@ -134,4 +148,27 @@ export function resumenDeCorte(c: CorteLuz, tareas: Tarea[], ahoraISO = new Date
   }
 
   return { corte: c, minutosCorte, tareasAfectadas, minutosProductivosPerdidos }
+}
+
+/**
+ * v2.76 — Quién tenía una tarea en marcha durante el rango, por sector.
+ * Sirve para que el planificador vea, al desplegar un sector, a quién le pegó
+ * el corte sin tener que acordarse. Devuelve sector -> ids de operario.
+ */
+export function trabajandoEnRango(
+  desdeISO: string, hastaISO: string, tareas: Tarea[], ahoraISO = new Date().toISOString(),
+): Map<SectorId, Set<string>> {
+  const out = new Map<SectorId, Set<string>>()
+  const d = ms(desdeISO)
+  const h = ms(hastaISO)
+  if (!(h > d)) return out
+  for (const t of tareas) {
+    if (!t.operarioId) continue
+    const v = ventanaDeTarea(t, ahoraISO)
+    if (!v || Math.min(v.fin, h) <= Math.max(v.ini, d)) continue
+    const s = t.sectorId as SectorId
+    if (!out.has(s)) out.set(s, new Set())
+    out.get(s)!.add(t.operarioId)
+  }
+  return out
 }

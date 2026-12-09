@@ -1360,8 +1360,14 @@ export interface CorteLuz {
   desde: string
   /** Instante en que volvio (ISO). */
   hasta: string
-  /** Sectores afectados. VACIO = toda la planta. */
+  /** Sectores afectados enteros. VACIO (y sin operarios) = toda la planta. */
   sectores: SectorId[]
+  /**
+   * v2.76: personas puntuales afectadas (id de usuario), para cortes que bajan
+   * solo algunas máquinas de un sector. Se suman a los sectores enteros.
+   * Si `sectores` y `operarios` están vacíos, el corte es de toda la planta.
+   */
+  operarios?: string[]
   /** Detalle libre: "bajo una fase", "corte programado de la EPE", etc. */
   nota?: string
   cargadoPor: string
