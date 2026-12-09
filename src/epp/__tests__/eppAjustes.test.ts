@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { EntregaEpp, ReglaEpp } from '../../types'
-import { catalogoEfectivo, idReglaEpp, keyDesdeNombre, puestoEppPorId } from '../catalogo'
+import { catalogoEfectivo, eppsDePlanilla, idReglaEpp, keyDesdeNombre, nombreEppConocido, puestoEppPorId, PUESTOS_EPP_VIGENTES } from '../catalogo'
 import { entregadasEn, entregaReciente, estadoEntrega, puedeGestionarEpp } from '../types'
 
 const regla = (p: Partial<ReglaEpp> & Pick<ReglaEpp, 'ambito' | 'ambitoId' | 'eppKey'>): ReglaEpp => ({
@@ -21,11 +21,19 @@ describe('catálogo efectivo (planilla + ajustes HyS)', () => {
 
   it('el ajuste por persona gana sobre el del puesto, y solo para esa persona', () => {
     const reglas = [
-      regla({ ambito: 'puesto', ambitoId: 'soldadura', eppKey: 'guante_vaqueta', limite: 6 }),
-      regla({ ambito: 'colaborador', ambitoId: 'c1', eppKey: 'guante_vaqueta', limite: 10 }),
+      regla({ ambito: 'puesto', ambitoId: 'soldadura', eppKey: 'guante_vaqueta_o_soldador', limite: 6 }),
+      regla({ ambito: 'colaborador', ambitoId: 'c1', eppKey: 'guante_vaqueta_o_soldador', limite: 10 }),
     ]
-    expect(catalogoEfectivo('soldadura', 'c1', reglas).find((e) => e.key === 'guante_vaqueta')).toMatchObject({ limite: 10, origen: 'persona' })
-    expect(catalogoEfectivo('soldadura', 'c2', reglas).find((e) => e.key === 'guante_vaqueta')).toMatchObject({ limite: 6, origen: 'puesto' })
+    expect(catalogoEfectivo('soldadura', 'c1', reglas).find((e) => e.key === 'guante_vaqueta_o_soldador')).toMatchObject({ limite: 10, origen: 'persona' })
+    expect(catalogoEfectivo('soldadura', 'c2', reglas).find((e) => e.key === 'guante_vaqueta_o_soldador')).toMatchObject({ limite: 6, origen: 'puesto' })
+  })
+
+  it('planilla nov: puestos partidos fuera del alta y nombres de EPP viejos', () => {
+    expect(PUESTOS_EPP_VIGENTES.some((p) => p.id === 'montaje_baja' || p.id === 'carpinteria_corte_aislacion')).toBe(false)
+    expect(puestoEppPorId('montaje_baja')?.epps.length).toBeGreaterThan(0)   // quien lo tiene no se queda sin lista
+    expect(eppsDePlanilla().some((e) => e.key === 'guante_soldador')).toBe(false)
+    expect(nombreEppConocido('guante_lavado', [])).toBe('Guante lavado')
+    expect(nombreEppConocido('mameluco_descartable', [])).toBe('Mameluco descartable')
   })
 
   it('quitar, agregar nuevo y restaurar lo quitado en el puesto', () => {
