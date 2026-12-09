@@ -28,19 +28,31 @@ export interface PuestoEpp {
   id: string
   nombre: string
   epps: EppDefinicion[]
+  /**
+   * Puesto de una planilla anterior que se partió en otros. Se conserva para
+   * que las fichas que todavía lo tienen no se queden sin lista, pero no se
+   * ofrece al dar de alta a alguien nuevo ni aporta EPP al listado de HyS.
+   */
+  obsoleto?: boolean
 }
 
-// ARCHIVO GENERADO desde 'R.I.T 7.1.2 06 Tickets de EPP.xlsx' (v1.83).
+// ARCHIVO GENERADO desde 'R.I.T 7.1.2 06 Tickets de EPP nov.xlsx' (v2.75,
+// reemplaza la planilla de v1.83).
 // El cupo anual sale de la CANTIDAD DE CASILLEROS de cada fila de la planilla,
 // que es como se controla en papel. Dos excepciones que la planilla no podia
 // dibujar: 'Segun uso' no tiene tope (limite null) y '1 por semana' son 52.
+//
+// Los ids de puesto NO se cambian: las fichas de los colaboradores (tabla
+// epp_colaboradores) apuntan a ellos. Los puestos que la planilla nueva partió
+// en dos (Montaje Baja -> Autógena / TIG; Carpintería-Corte aislación ->
+// Carpintería / Corte aislación) quedan al final como 'obsoleto' hasta que se
+// reasigne a la gente que los tiene.
 export const PUESTOS_EPP: PuestoEpp[] = [
   {
     id: 'soldadura',
     nombre: 'SOLDADURA',
     epps: [
-      { key: 'guante_vaqueta', nombre: 'Guante Vaqueta', frecuencia: '4 al año', limite: 4 },
-      { key: 'guante_soldador', nombre: 'Guante soldador', frecuencia: '4 al año', limite: 4 },
+      { key: 'guante_vaqueta_o_soldador', nombre: 'Guante Vaqueta o Soldador', frecuencia: '8 al año', limite: 8 },
       { key: 'delantal', nombre: 'Delantal', frecuencia: '2 al año', limite: 2 },
       { key: 'proteccion_auditiva_tapones_internos', nombre: 'Protección auditiva – tapones internos', frecuencia: '1 al mes', limite: 12 },
       { key: 'gafas_transparentes', nombre: 'Gafas transparentes', frecuencia: '2 al año', limite: 2 },
@@ -53,10 +65,10 @@ export const PUESTOS_EPP: PuestoEpp[] = [
     id: 'laser',
     nombre: 'LÁSER',
     epps: [
-      { key: 'guante_vaqueta', nombre: 'Guante vaqueta', frecuencia: '4 al año', limite: 4 },
-      { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '4 al año', limite: 4 },
+      { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '8 al año', limite: 8 },
+      { key: 'guante_nitrilo', nombre: 'Guante nitrilo', frecuencia: 'Según uso', limite: null },
       { key: 'gafa_verde', nombre: 'Gafa verde', frecuencia: '2 al año', limite: 2 },
-      { key: 'proteccion_auditiva_tapones_internos', nombre: 'Protección auditiva – tapones internos', frecuencia: '1 al mes', limite: 12 },
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
       { key: 'media_mascara', nombre: 'Media máscara', frecuencia: '1 al año', limite: 1 },
       { key: 'cartucho_media_mascara', nombre: 'Cartucho media máscara', frecuencia: '1 al mes', limite: 12 },
     ],
@@ -65,9 +77,8 @@ export const PUESTOS_EPP: PuestoEpp[] = [
     id: 'corte_plegado',
     nombre: 'CORTE-PLEGADO',
     epps: [
-      { key: 'guante_vaqueta', nombre: 'Guante vaqueta', frecuencia: '4 al año', limite: 4 },
-      { key: 'guante_moteado', nombre: 'Guante moteado', frecuencia: '4 al año', limite: 4 },
-      { key: 'proteccion_auditiva_tapones_internos', nombre: 'Protección auditiva – tapones internos', frecuencia: '1 al mes', limite: 12 },
+      { key: 'guante_vaqueta', nombre: 'Guante vaqueta', frecuencia: '8 al año', limite: 8 },
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
       { key: 'gafas_transparentes', nombre: 'Gafas transparentes', frecuencia: '2 al año', limite: 2 },
     ],
   },
@@ -79,10 +90,10 @@ export const PUESTOS_EPP: PuestoEpp[] = [
       { key: 'prefiltro_media_mascara', nombre: 'Prefiltro media máscara', frecuencia: '1 al mes', limite: 12 },
       { key: 'cartucho_media_mascara', nombre: 'Cartucho media máscara', frecuencia: '1 al mes', limite: 12 },
       { key: 'retenedor_de_cartucho', nombre: 'Retenedor de cartucho', frecuencia: '1 al año', limite: 1 },
-      { key: 'mameluco_descartable', nombre: 'Mameluco descartable', frecuencia: '1 por semana', limite: 52 },
+      { key: 'mameluco_tyvek', nombre: 'Mameluco tyvek', frecuencia: '1 por semana', limite: 52 },
       { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '1 al mes', limite: 12 },
       { key: 'guante_latex', nombre: 'Guante látex', frecuencia: 'Según uso', limite: null },
-      { key: 'proteccion_auditiva_tapones_internos', nombre: 'Protección auditiva – tapones internos', frecuencia: '1 al mes', limite: 12 },
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
       { key: 'gafas_transparentes', nombre: 'Gafas transparentes', frecuencia: 'Cada 3 meses', limite: 4 },
     ],
   },
@@ -90,13 +101,13 @@ export const PUESTOS_EPP: PuestoEpp[] = [
     id: 'lavado',
     nombre: 'LAVADO',
     epps: [
-      { key: 'guante_lavado', nombre: 'Guante lavado', frecuencia: 'Cada 2 meses', limite: 6 },
+      { key: 'guante_nitrilo', nombre: 'Guante nitrilo', frecuencia: 'Cada 2 meses', limite: 6 },
       { key: 'guante_latex', nombre: 'Guante látex', frecuencia: 'Según uso', limite: null },
       { key: 'media_mascara', nombre: 'Media máscara', frecuencia: '1 al año', limite: 1 },
       { key: 'prefiltro_media_mascara', nombre: 'Prefiltro media máscara', frecuencia: '1 al mes', limite: 12 },
       { key: 'cartucho_media_mascara', nombre: 'Cartucho media máscara', frecuencia: '1 al mes', limite: 12 },
       { key: 'retenedor_de_cartucho', nombre: 'Retenedor de cartucho', frecuencia: '1 al año', limite: 1 },
-      { key: 'proteccion_auditiva_tapones_internos', nombre: 'Protección auditiva – tapones internos', frecuencia: '1 al mes', limite: 12 },
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
       { key: 'mameluco_impermeable', nombre: 'Mameluco impermeable', frecuencia: '2 al año', limite: 2 },
       { key: 'antiparra', nombre: 'Antiparra', frecuencia: '2 al año', limite: 2 },
       { key: 'bota_lavado', nombre: 'Bota lavado', frecuencia: '1 al año', limite: 1 },
@@ -118,56 +129,142 @@ export const PUESTOS_EPP: PuestoEpp[] = [
     nombre: 'LABORATORIO',
     epps: [
       { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '2 al año', limite: 2 },
-      { key: 'proteccion_auditiva_tapones_internos', nombre: 'Protección auditiva – tapones internos', frecuencia: '1 al mes', limite: 12 },
+      // La planilla dice '1 al año' y tiene un casillero suelto en la columna 12:
+      // se toma la frecuencia escrita.
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
     ],
   },
   {
     id: 'mantenimiento',
+    // Nota de la planilla: el consumo de EPP de mantenimiento queda sujeto a las
+    // tareas que deba hacer el sector (HyS ajusta con excepciones si hace falta).
     nombre: 'MANTENIMIENTO',
     epps: [
-      { key: 'proteccion_auditiva_tapones_internos', nombre: 'Protección auditiva – tapones internos', frecuencia: '1 al mes', limite: 12 },
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
       { key: 'guante_moteado', nombre: 'Guante moteado', frecuencia: '4 al año', limite: 4 },
       { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '4 al año', limite: 4 },
-      { key: 'guante_lavado', nombre: 'Guante lavado', frecuencia: '4 al año', limite: 4 },
+      { key: 'guante_nitrilo', nombre: 'Guante nitrilo', frecuencia: '4 al año', limite: 4 },
       { key: 'gafas_transparentes', nombre: 'Gafas transparentes', frecuencia: '2 al año', limite: 2 },
-      { key: 'guante_soldador', nombre: 'Guante soldador', frecuencia: '4 al año', limite: 4 },
+      { key: 'guante_vaqueta_o_soldador', nombre: 'Guante Vaqueta o Soldador', frecuencia: '4 al año', limite: 4 },
       { key: 'delantal', nombre: 'Delantal', frecuencia: '2 al año', limite: 2 },
       { key: 'careta_amolar', nombre: 'Careta amolar', frecuencia: '1 al año', limite: 1 },
+      { key: 'careta_soldador', nombre: 'Careta soldador', frecuencia: 'Cada 1 a 3 años', limite: 1 },
+      { key: 'arnes_careta_soldador', nombre: 'Arnés careta soldador', frecuencia: '1 al año', limite: 1 },
+    ],
+  },
+  {
+    id: 'bobinado_folio',
+    nombre: 'BOBINADO DE FOLIO',
+    epps: [
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
+      { key: 'guante_vaqueta_o_soldador', nombre: 'Guante Vaqueta o Soldador', frecuencia: '8 al año', limite: 8 },
+      { key: 'guante_latex', nombre: 'Guante látex', frecuencia: 'Según uso', limite: null },
+      { key: 'gafas_verdes_para_soldar_infrarrojas', nombre: 'Gafas verdes para soldar infrarrojas', frecuencia: '1 al año', limite: 1 },
+      { key: 'gafas_transparentes_resina', nombre: 'Gafas transparentes (resina)', frecuencia: '1 al año', limite: 1 },
+      { key: 'delantal', nombre: 'Delantal', frecuencia: '2 al año', limite: 2 },
+      { key: 'careta_soldador', nombre: 'Careta soldador', frecuencia: 'Cada 1 a 3 años', limite: 1 },
+      { key: 'arnes_careta_soldador', nombre: 'Arnés careta soldador', frecuencia: '1 al año', limite: 1 },
     ],
   },
   {
     id: 'bobinado',
     nombre: 'BOBINADO',
     epps: [
-      { key: 'proteccion_auditiva_tapones_internos', nombre: 'Protección auditiva – tapones internos', frecuencia: '1 al mes', limite: 12 },
-      { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '3 al año', limite: 3 },
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
+      { key: 'guante_vaqueta_o_soldador', nombre: 'Guante Vaqueta o Soldador', frecuencia: '4 al año', limite: 4 },
+      { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '4 al año', limite: 4 },
       { key: 'gafas_verdes_para_soldar_infrarrojas', nombre: 'Gafas verdes para soldar infrarrojas', frecuencia: '1 al año', limite: 1 },
       { key: 'gafas_transparentes_resina', nombre: 'Gafas transparentes (resina)', frecuencia: '1 al año', limite: 1 },
+      { key: 'guante_latex', nombre: 'Guante látex', frecuencia: 'Según uso', limite: null },
     ],
   },
   {
     id: 'montaje_parte_actva',
-    nombre: 'MONTAJE PARTE ACTVA',
+    nombre: 'MONTAJE PARTE ACTIVA',
     epps: [
-      { key: 'guante_moteado', nombre: 'Guante moteado', frecuencia: '4 al año', limite: 4 },
+      { key: 'guante_vaqueta_o_soldador', nombre: 'Guante Vaqueta o Soldador', frecuencia: '4 al año', limite: 4 },
       { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '4 al año', limite: 4 },
-      { key: 'proteccion_auditiva_tapones_internos', nombre: 'Protección auditiva – tapones internos', frecuencia: '1 al mes', limite: 12 },
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
       { key: 'gafas_transparentes', nombre: 'Gafas transparentes', frecuencia: '1 al año', limite: 1 },
     ],
   },
   {
     id: 'montaje_encubado',
-    nombre: 'MONTAJE ENCUBADO',
+    nombre: 'MONTAJE ENCUBADO-FILTRADO',
     epps: [
-      { key: 'guante_lavado', nombre: 'Guante lavado', frecuencia: '6 al año', limite: 6 },
+      { key: 'guante_nitrilo', nombre: 'Guante nitrilo', frecuencia: '4 al año', limite: 4 },
       { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '4 al año', limite: 4 },
-      { key: 'proteccion_auditiva_tapones_internos', nombre: 'Protección auditiva – tapones internos', frecuencia: '1 al mes', limite: 12 },
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
       { key: 'gafas_transparentes', nombre: 'Gafas transparentes', frecuencia: '1 al año', limite: 1 },
     ],
   },
   {
+    id: 'montaje_baja_autogena',
+    nombre: 'MONTAJE BAJA AUTÓGENA',
+    epps: [
+      { key: 'guante_vaqueta_o_soldador', nombre: 'Guante Vaqueta o Soldador', frecuencia: '4 al año', limite: 4 },
+      { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '4 al año', limite: 4 },
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
+      { key: 'gafas_verdes_para_autogena', nombre: 'Gafas verdes para autógena', frecuencia: '1 al año', limite: 1 },
+      { key: 'gafas_transparentes', nombre: 'Gafas transparentes', frecuencia: '1 al año', limite: 1 },
+      { key: 'guante_latex', nombre: 'Guante látex', frecuencia: 'Según uso', limite: null },
+    ],
+  },
+  {
+    id: 'montaje_baja_tig',
+    nombre: 'MONTAJE BAJA TIG',
+    epps: [
+      { key: 'guante_vaqueta_o_soldador', nombre: 'Guante Vaqueta o Soldador', frecuencia: '4 al año', limite: 4 },
+      { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '4 al año', limite: 4 },
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
+      { key: 'delantal', nombre: 'Delantal', frecuencia: '2 al año', limite: 2 },
+      { key: 'careta_soldador', nombre: 'Careta soldador', frecuencia: 'Cada 1 a 3 años', limite: 1 },
+      { key: 'arnes_careta_soldador', nombre: 'Arnés careta soldador', frecuencia: '1 al año', limite: 1 },
+    ],
+  },
+  {
+    id: 'despacho',
+    nombre: 'DESPACHO',
+    epps: [
+      { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '4 al año', limite: 4 },
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
+    ],
+  },
+  {
+    id: 'carpinteria',
+    nombre: 'CARPINTERÍA',
+    epps: [
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
+      { key: 'guante_moteado', nombre: 'Guante moteado', frecuencia: '4 al año', limite: 4 },
+      { key: 'gafas_transparentes', nombre: 'Gafas transparentes', frecuencia: '1 al año', limite: 1 },
+    ],
+  },
+  {
+    id: 'corte_aislacion',
+    nombre: 'CORTE AISLACIÓN',
+    epps: [
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
+      { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '4 al año', limite: 4 },
+      { key: 'gafas_transparentes', nombre: 'Gafas transparentes', frecuencia: '1 al año', limite: 1 },
+    ],
+  },
+  {
+    id: 'laminado',
+    nombre: 'LAMINADO',
+    epps: [
+      { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
+      { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '4 al año', limite: 4 },
+      { key: 'guante_vaqueta', nombre: 'Guante vaqueta', frecuencia: '4 al año', limite: 4 },
+    ],
+  },
+
+  // ---- Puestos de la planilla anterior (v1.83), partidos en la nueva ----
+  // Siguen con su lista vieja para no dejar sin EPP a quien todavía los tenga.
+  // Reasignar a esas personas al puesto nuevo que corresponda.
+  {
     id: 'montaje_baja',
-    nombre: 'MONTAJE BAJA',
+    nombre: 'MONTAJE BAJA (planilla anterior: reasignar a Autógena o TIG)',
+    obsoleto: true,
     epps: [
       { key: 'guante_moteado', nombre: 'Guante moteado', frecuencia: '4 al año', limite: 4 },
       { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '4 al año', limite: 4 },
@@ -178,16 +275,9 @@ export const PUESTOS_EPP: PuestoEpp[] = [
     ],
   },
   {
-    id: 'despacho',
-    nombre: 'DESPACHO',
-    epps: [
-      { key: 'guante_multiflex', nombre: 'Guante multiflex', frecuencia: '4 al año', limite: 4 },
-      { key: 'proteccion_auditiva_tapones_internos', nombre: 'Protección auditiva – tapones internos', frecuencia: '1 al mes', limite: 12 },
-    ],
-  },
-  {
     id: 'carpinteria_corte_aislacion',
-    nombre: 'CARPINTERÍA-CORTE AISLACIÓN',
+    nombre: 'CARPINTERÍA-CORTE AISLACIÓN (planilla anterior: reasignar)',
+    obsoleto: true,
     epps: [
       { key: 'proteccion_auditiva_copa', nombre: 'Protección auditiva – copa', frecuencia: '1 al año', limite: 1 },
       { key: 'guante_moteado', nombre: 'Guante moteado', frecuencia: '4 al año', limite: 4 },
@@ -196,6 +286,19 @@ export const PUESTOS_EPP: PuestoEpp[] = [
     ],
   },
 ]
+
+/**
+ * EPP que estaban en planillas anteriores y ya no están en ningún puesto. Solo
+ * sirven para mostrar el nombre en las entregas viejas (no se entregan más).
+ */
+export const EPP_HISTORICOS: EppDefinicion[] = [
+  { key: 'guante_soldador', nombre: 'Guante soldador', frecuencia: '—', limite: null },
+  { key: 'guante_lavado', nombre: 'Guante lavado', frecuencia: '—', limite: null },
+  { key: 'mameluco_descartable', nombre: 'Mameluco descartable', frecuencia: '—', limite: null },
+]
+
+/** Puestos que se ofrecen al dar de alta una ficha (sin los de planillas anteriores). */
+export const PUESTOS_EPP_VIGENTES: PuestoEpp[] = PUESTOS_EPP.filter((p) => !p.obsoleto)
 
 export function puestoEppPorId(id: string | undefined): PuestoEpp | undefined {
   return PUESTOS_EPP.find((p) => p.id === id)
@@ -309,12 +412,14 @@ export function nombreEppConocido(eppKey: string, reglas: ReglaEpp[]): string {
     const e = p.epps.find((x) => x.key === eppKey)
     if (e) return e.nombre
   }
+  const viejo = EPP_HISTORICOS.find((x) => x.key === eppKey)
+  if (viejo) return viejo.nombre
   return reglas.find((r) => r.eppKey === eppKey && r.nombre?.trim())?.nombre?.trim() ?? eppKey
 }
 
-/** Todos los EPP que existen en la planilla (para elegir al agregar uno a un puesto o persona). */
+/** Todos los EPP que existen en la planilla vigente (para elegir al agregar uno a un puesto o persona). */
 export function eppsDePlanilla(): EppDefinicion[] {
   const vistos = new Map<string, EppDefinicion>()
-  for (const p of PUESTOS_EPP) for (const e of p.epps) if (!vistos.has(e.key)) vistos.set(e.key, e)
+  for (const p of PUESTOS_EPP_VIGENTES) for (const e of p.epps) if (!vistos.has(e.key)) vistos.set(e.key, e)
   return [...vistos.values()].sort((a, b) => a.nombre.localeCompare(b.nombre))
 }

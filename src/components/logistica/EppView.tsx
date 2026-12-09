@@ -5,7 +5,7 @@ import { useAuth } from '../../auth/AuthContext'
 import type { ColaboradorEpp, EntregaEpp, SolicitudEpp } from '../../types'
 import { guardarColaboradorEpp, guardarEntregaEpp, guardarSolicitudEpp } from '../../sync/syncEngine'
 import { fechaCorta, hhmm } from '../../lib/time'
-import { PUESTOS_EPP, puestoEppPorId, etiquetaConsumo, catalogoEfectivo, eppEfectivo, nombreEppConocido, ORIGEN_EPP_LABEL, type EppEfectivo } from '../../epp/catalogo'
+import { PUESTOS_EPP, PUESTOS_EPP_VIGENTES, puestoEppPorId, etiquetaConsumo, catalogoEfectivo, eppEfectivo, nombreEppConocido, ORIGEN_EPP_LABEL, type EppEfectivo } from '../../epp/catalogo'
 import { anioActual, estadoEntrega, estadoSolicitudEppLabel, entregaReciente, puedeGestionarEpp } from '../../epp/types'
 
 // ============================================================
@@ -253,7 +253,7 @@ export default function EppView() {
             <div className="field" style={{ gridColumn: '1 / -1' }}>
               <label>Puesto / sección <span style={{ color: 'var(--rojo)' }}>*</span></label>
               <select className="input" value={puestoId} onChange={(e) => setPuestoId(e.target.value)}>
-                {PUESTOS_EPP.map((p) => <option key={p.id} value={p.id}>{p.nombre} ({p.epps.length} EPP)</option>)}
+                {PUESTOS_EPP_VIGENTES.map((p) => <option key={p.id} value={p.id}>{p.nombre} ({p.epps.length} EPP)</option>)}
               </select>
             </div>
             <div className="field"><label>DNI / legajo (opcional)</label><input className="input" value={dni} onChange={(e) => setDni(e.target.value)} /></div>
