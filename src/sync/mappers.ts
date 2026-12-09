@@ -963,8 +963,10 @@ export interface CorteLuzRow {
   id: string
   desde: string
   hasta: string
-  /** Array de sectores. Vacio = toda la planta. */
+  /** Array de sectores. Vacio (y sin operarios) = toda la planta. */
   sectores: string[]
+  /** v2.76: personas puntuales (id de usuario). Columna opcional: ver corteLuzToRow. */
+  operarios?: string[] | null
   nota: string | null
   cargado_por: string
   actualizado_en: string | null
@@ -975,6 +977,7 @@ export function corteLuzFromRow(r: CorteLuzRow): CorteLuz {
     desde: r.desde,
     hasta: r.hasta,
     sectores: (r.sectores ?? []) as CorteLuz['sectores'],
+    operarios: r.operarios ?? [],
     nota: u(r.nota),
     cargadoPor: r.cargado_por,
     actualizado: r.actualizado_en ?? new Date().toISOString(),
@@ -986,6 +989,10 @@ export function corteLuzToRow(c: CorteLuz): CorteLuzRow {
     desde: c.desde,
     hasta: c.hasta,
     sectores: c.sectores,
+    // La columna `operarios` llega con el SQL v2.76. Solo se manda si hay
+    // personas marcadas: así un corte por sectores enteros se sigue guardando
+    // aunque el SQL todavía no se haya corrido en esa base.
+    ...((c.operarios ?? []).length > 0 ? { operarios: c.operarios } : {}),
     nota: c.nota ?? null,
     cargado_por: c.cargadoPor,
     actualizado_en: c.actualizado,

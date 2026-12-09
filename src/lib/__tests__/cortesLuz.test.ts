@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { CorteLuz, Tarea } from '../../types'
-import { setCortesLuz, paradasDeCorte, resumenDeCorte } from '../cortesLuz'
+import { setCortesLuz, paradasDeCorte, resumenDeCorte, trabajandoEnRango } from '../cortesLuz'
 import { metricasTarea, desglosePausas } from '../kpi'
 
 // ============================================================
@@ -142,5 +142,60 @@ describe('informe del corte', () => {
     const r = resumenDeCorte(corte(), [tarea({ id: 'x', inicioReal: M(13), finReal: M(15) })])
     expect(r.tareasAfectadas).toBe(0)
     expect(r.minutosProductivosPerdidos).toBe(0)
+  })
+})
+
+// v2.76 — corte parcial por persona: bajó la luz de algunas máquinas, no del sector.
+describe('corte por persona (v2.76)', () => {
+  const RURAL = 'bob_rural_at' as Tarea['sectorId']
+  const DIST = 'bob_dist_at' as Tarea['sectorId']
+
+  it('solo personas: le pega a ellas y no al resto del sector', () => {
+    setCortesLuz([corte({ sectores: [], operarios: ['vanesa', 'bianca'] })])
+    expect(paradasDeCorte(tarea({ id: 'a', sectorId: DIST, operarioId: 'vanesa' }))).toHaveLength(1)
+    expect(paradasDeCorte(tarea({ id: 'b', sectorId: DIST, operarioId: 'bianca' }))).toHaveLength(1)
+    expect(paradasDeCorte(tarea({ id: 'c', sectorId: DIST, operarioId: 'otro' }))).toHaveLength(0)
+  })
+
+  it('solo personas NO es toda la planta', () => {
+    const r = resumenDeCorte(corte({ sectores: [], operarios: ['vanesa'] }), [
+      tarea({ id: 'a', operarioId: 'vanesa' }),
+      tarea({ id: 'b', operarioId: 'roberto' }),
+      tarea({ id: 'c', sectorId: RURAL, operarioId: 'x' }),
+    ])
+    expect(r.tareasAfectadas).toBe(1)
+  })
+
+  it('sector entero + personas de otro sector se suman', () => {
+    const c = corte({ sectores: [RURAL], operarios: ['roberto'] })
+    const r = resumenDeCorte(c, [
+      tarea({ id: 'r1', sectorId: RURAL, operarioId: 'x' }),
+      tarea({ id: 'r2', sectorId: RURAL, operarioId: 'y' }),
+      tarea({ id: 'd1', sectorId: DIST, operarioId: 'roberto' }),
+      tarea({ id: 'd2', sectorId: DIST, operarioId: 'z' }),
+    ])
+    expect(r.tareasAfectadas).toBe(3)
+  })
+
+  it('tarea sin operario estampado no matchea por persona', () => {
+    setCortesLuz([corte({ operarios: ['vanesa'] })])
+    expect(paradasDeCorte(tarea({ operarioId: undefined }))).toHaveLength(0)
+  })
+
+  it('cortes viejos sin el campo operarios siguen funcionando igual', () => {
+    const viejo = corte({ sectores: [] }) as CorteLuz
+    delete (viejo as { operarios?: string[] }).operarios
+    setCortesLuz([viejo])
+    expect(paradasDeCorte(tarea())).toHaveLength(1)
+  })
+
+  it('marca quién estaba trabajando en el rango, por sector', () => {
+    const m = trabajandoEnRango(M(10), M(12), [
+      tarea({ id: 'a', sectorId: DIST, operarioId: 'vanesa' }),
+      tarea({ id: 'b', sectorId: DIST, operarioId: 'roberto', inicioReal: M(13), finReal: M(15) }),
+      tarea({ id: 'c', sectorId: RURAL, operarioId: 'bianca', finReal: undefined, estado: 'en_proceso' }),
+    ], M(14))
+    expect([...(m.get(DIST as never) ?? [])]).toEqual(['vanesa'])
+    expect([...(m.get(RURAL as never) ?? [])]).toEqual(['bianca'])
   })
 })
