@@ -11,6 +11,13 @@ import SGOView from './components/sgo/SGOView'
 import MantenimientoView from './mantenimiento/MantenimientoView'
 import DisenoView from './components/diseno/DisenoView'
 import { setSoloLecturaSGO, setModoSoloLectura } from './sync/syncEngine'
+import BannerCompetir from './components/competir/BannerCompetir'
+import type { Rol } from './types'
+
+// v2.77: banner "¡Multipliquemos para poder competir!" en las vistas de los
+// colaboradores. SGO y Diseño quedan afuera (no se pidió). El super admin lo ve
+// dentro de su layout (AdminLayout).
+const ROLES_BANNER_COMPETIR: Rol[] = ['operario', 'logistica', 'laboratorio', 'mantenimiento', 'mant_tecnico', 'encargado', 'planificador']
 
 // Ruteo por rol: operario ve su panel de planta; logistica ve la vista de solo
 // lectura (Gantt + alertas de material); encargado y planificador ven el dashboard.
@@ -34,6 +41,8 @@ export default function App() {
 
   return (
     <Layout>
+      {/* En la tablet del operario arranca plegado: no tapa botones ni cronómetro. */}
+      {ROLES_BANNER_COMPETIR.includes(usuario.rol) && <BannerCompetir plegadoPorDefecto={usuario.rol === 'operario'} />}
       {usuario.rol === 'operario' ? <OperarioView />
         : usuario.rol === 'logistica' ? <LogisticaView />
         : usuario.rol === 'laboratorio' ? <LaboratorioView />

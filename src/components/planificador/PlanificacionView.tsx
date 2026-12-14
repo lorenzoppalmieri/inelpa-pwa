@@ -17,6 +17,7 @@ import { useAuth } from '../../auth/AuthContext'
 import { puedeCargarAusencias } from '../../auth/roles'
 import PanelAusentismo from './PanelAusentismo'
 import PanelCorteLuz from './PanelCorteLuz'
+import PanelDotacion from './PanelDotacion'
 import { isoWeek, fechaCorta, hhmm } from '../../lib/time'
 import { tiempoNetoMin } from '../../lib/kpi'
 import { puedeGenerarPO, construirTareaPO, tieneEstandarAprendido, sectoresPODisponibles, sectorPODe, SECTORES_PO } from '../../lib/puenteMontaje'
@@ -103,7 +104,11 @@ function PlanificacionEditable({ focoTareaId, onFocoConsumido, permisos, usuario
   const puedeAusencias = puedeCargarAusencias(usuario)
   // v1.9: encargados de planta solo pueden cargar REPARACIONES (sin produccion).
   const soloReparacion = !!(permisos?.crearReparacion && !permisos?.gestionProduccion)
-  const [sub, setSub] = useState<SubVista>(soloReparacion ? 'asignar' : 'ordenes')
+  // v2.77: 'colaboradores' se suma acá y no en SubVista para no chocar con la
+  // rama de producción, donde esa lista es distinta.
+  const [sub, setSub] = useState<SubVista | 'colaboradores'>(soloReparacion ? 'asignar' : 'ordenes')
+  // La dotación la cambia solo el planificador (la RLS de app_parametros también lo exige).
+  const puedeDotacion = !soloReparacion && usuario?.rol === 'planificador'
 
   // v1.17: si llega un foco de tarea (click en el Gantt), saltar a "Asignar tareas".
   useEffect(() => { if (focoTareaId) setSub('asignar') }, [focoTareaId])
@@ -117,6 +122,7 @@ function PlanificacionEditable({ focoTareaId, onFocoConsumido, permisos, usuario
         {!soloReparacion && <button className={'tab' + (sub === 'semi' ? ' active' : '')} onClick={() => setSub('semi')}>Semielaborados</button>}
         {!soloReparacion && <button className={'tab' + (sub === 'feriados' ? ' active' : '')} onClick={() => setSub('feriados')}>📅 Feriados</button>}
         {!soloReparacion && puedeAusencias && <button className={'tab' + (sub === 'ausentismo' ? ' active' : '')} onClick={() => setSub('ausentismo')}>🧑‍🏭 Ausentismo</button>}
+        {puedeDotacion && <button className={'tab' + (sub === 'colaboradores' ? ' active' : '')} onClick={() => setSub('colaboradores')}>{'\u{1F465}'} Colaboradores</button>}
         {/* v2.12: lo carga el planificador, no hace falta permiso especial:
             registrar un corte no reescribe el desempeño de nadie, lo protege. */}
         {!soloReparacion && <button className={'tab' + (sub === 'corte_luz' ? ' active' : '')} onClick={() => setSub('corte_luz')}>⚡ Corte de luz</button>}
@@ -129,6 +135,7 @@ function PlanificacionEditable({ focoTareaId, onFocoConsumido, permisos, usuario
       {/* La guarda se repite acá a propósito: si alguien queda con la pestaña
           seleccionada y le sacan el permiso, no tiene que poder seguir cargando. */}
       {sub === 'ausentismo' && !soloReparacion && puedeAusencias && <PanelAusentismo />}
+      {sub === 'colaboradores' && puedeDotacion && <PanelDotacion />}
       {sub === 'corte_luz' && !soloReparacion && <PanelCorteLuz />}
     </div>
   )

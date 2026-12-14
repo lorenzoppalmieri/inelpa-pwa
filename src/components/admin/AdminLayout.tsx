@@ -6,6 +6,7 @@ import LaboratorioView from '../laboratorio/LaboratorioView'
 import SGOView from '../sgo/SGOView'
 import MantenimientoView from '../../mantenimiento/MantenimientoView'
 import PlanosAdmin from '../planos/PlanosAdmin'
+import BannerCompetir from '../competir/BannerCompetir'
 
 // ============================================================
 // LAYOUT DE ERP (v1.43) — solo Planificación/Gerencia (super admin).
@@ -63,6 +64,8 @@ export default function AdminLayout() {
     <div className="admin-shell">
       <Sidebar activo={modulo} onSelect={seleccionar} colapsado={colapsado} onToggle={alternar} />
       <section className="admin-main">
+        {/* v2.77: el mismo banner que ven los colaboradores. */}
+        <BannerCompetir />
         {/* Encabezado del módulo: deja claro en qué área está parado. */}
         {modulo !== 'planificacion' && (
           <div className="admin-crumb no-print">
