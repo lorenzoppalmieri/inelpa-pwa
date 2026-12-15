@@ -11,6 +11,7 @@ import { guardarDespacho } from '../../sync/syncEngine'
 import { supabase } from '../../lib/supabaseClient'
 import { datosModelo, tituloTrafo } from '../../lib/modeloTrafo'
 import { leyendaPurga } from '../../lib/purgaFotos'
+import ControlFinalDespacho from '../../calidad/ControlFinalDespacho'
 
 // Bucket de Supabase Storage donde viven las fotos de los transformadores.
 export const BUCKET_FOTOS = 'despacho-fotos'
@@ -191,6 +192,10 @@ export default function FichaDespacho({ despacho: d, onClose, puedeEditar = fals
               Sin protocolo adjunto (trafo cargado a mano, sin pasar por laboratorio).
             </div>
           )}
+
+          {/* v2.80: hoja 2 de la planilla de Montaje (columna Producto Terminado). */}
+          {seccion('Control final de calidad')}
+          <ControlFinalDespacho despacho={d} />
 
           {seccion('Checklist de liberación')}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>

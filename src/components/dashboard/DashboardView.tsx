@@ -23,6 +23,7 @@ import PlanificacionView from '../planificador/PlanificacionView'
 import AlertaRetrabajos, { useRetrabajosPendientes } from './AlertaRetrabajos'
 import MensajesPlanificador from '../mensajes/MensajesPlanificador'
 import MensajesInbox, { useMensajesNoLeidos } from '../mensajes/MensajesInbox'
+import CalidadView from '../../calidad/CalidadView'
 
 // Periodo de analisis del Dashboard de KPIs (v1.4). No borra datos: solo acota
 // el rango de fechas que se procesa.
@@ -36,9 +37,11 @@ export default function DashboardView() {
   // v2.41: Diseño (Martín Brusa) ve Planificación e Indicadores SIN editar.
   const soloLectura = esSoloLectura(usuario)
   const verPlanificacion = !!(permisos?.cargarProgramacion || permisos?.crearReparacion) || soloLectura
+  // v2.80: Calidad la ven encargados y planificación (no Diseño, que es consulta).
+  const verCalidad = !soloLectura && (usuario?.rol === 'encargado' || usuario?.rol === 'planificador')
   // v1.97: 'cuellos' — OEE por estación y cuellos de botella. La MISMA pantalla
   // se monta también en SGO (un solo componente, no dos copias).
-  const [vista, setVista] = useState<'gantt' | 'kpis' | 'planificacion' | 'andon' | 'mensajes' | 'cuellos'>('gantt')
+  const [vista, setVista] = useState<'gantt' | 'kpis' | 'planificacion' | 'andon' | 'mensajes' | 'cuellos' | 'calidad'>('gantt')
   // v1.73: contador de retrabajos para el badge de la pestaña Planificación.
   const nRetrabajos = useRetrabajosPendientes().length
   // v1.18: mensajes. El planificador redacta; el encargado recibe (bandeja).
@@ -194,6 +197,10 @@ export default function DashboardView() {
         {soloLectura && (
           <button className={'tab' + (vista === 'planificacion' ? ' active' : '')} onClick={() => setVista('planificacion')}><span className="nav-ico" aria-hidden="true">🗂</span><span className="nav-txt-largo">Planificación (consulta)</span><span className="nav-txt-corto">Planificación</span></button>
         )}
+        {/* v2.80: controles de calidad (firma del encargado, control final, registro). */}
+        {verCalidad && (
+          <button className={'tab' + (vista === 'calidad' ? ' active' : '')} onClick={() => setVista('calidad')}><span className="nav-ico" aria-hidden="true">✅</span><span className="nav-txt-largo">✅ Calidad</span><span className="nav-txt-corto">Calidad</span></button>
+        )}
         {/* v1.98: se retiró la pestaña "📊 Dirección". No aportaba información
             accionable y su lugar lo ocupa "Cuellos / OEE", que sí responde
             preguntas de gestión. El componente DireccionView.tsx queda en el
@@ -209,6 +216,8 @@ export default function DashboardView() {
         ? (esCompositor ? <MensajesPlanificador /> : <MensajesInbox />)
         : vista === 'cuellos'
         ? <CuellosView />
+        : vista === 'calidad' && verCalidad
+        ? <CalidadView />
         : vista === 'andon'
         ? <AndonView />
         : vista === 'planificacion' && verPlanificacion
