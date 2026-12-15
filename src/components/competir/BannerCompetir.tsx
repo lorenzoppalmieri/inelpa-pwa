@@ -62,9 +62,9 @@ export default function BannerCompetir({ plegadoPorDefecto = false, sinPlegar = 
   if (!datos || datos.dotacion <= 0) return null
 
   const ahora = new Date()
-  // Si lo guardado es de otro mes, lo encubado no sirve (el mes arranca de 0).
+  // Si lo guardado es de otro mes, lo aprobado no sirve (el mes arranca de 0).
   const delMes = datos.mes === mesActual(ahora)
-  const ind = calcularIndicador(delMes ? datos.encubados : 0, datos.dotacion, ahora)
+  const ind = calcularIndicador(delMes ? datos.aprobados : 0, datos.dotacion, ahora)
   const tono = tonoRatio(ind.ratioActual)
   const colorActual = COLOR_TONO[tono]
   const nombreMes = ahora.toLocaleDateString('es-AR', { month: 'long' })
@@ -146,8 +146,8 @@ export default function BannerCompetir({ plegadoPorDefecto = false, sinPlegar = 
 
       {/* El dato concreto, en la misma escala de tiempo */}
       <div style={{ fontSize: '.92rem', color: '#e0ecff', marginTop: 6, lineHeight: 1.45 }}>
-        En {nombreMes} llevamos <strong style={{ color: '#fff' }}>{fmtEntero(ind.encubados)} trafos encubados</strong> (Montaje
-        PO Rural + PO Distribución) entre <strong style={{ color: '#fff' }}>{fmtEntero(ind.dotacion)} colaboradores</strong>.
+        En {nombreMes} llevamos <strong style={{ color: '#fff' }}>{fmtEntero(ind.aprobados)} transformadores aprobados</strong> por
+        Laboratorio entre <strong style={{ color: '#fff' }}>{fmtEntero(ind.dotacion)} colaboradores</strong>.
         {' '}Al ritmo de la competencia, a esta altura del mes serían <strong style={{ color: '#38bdf8' }}>{fmtEntero(ind.metaALaFecha)}</strong>
         {' '}y en todo el mes <strong style={{ color: '#38bdf8' }}>{fmtEntero(ind.metaMes)}</strong>.
       </div>

@@ -91,7 +91,7 @@ export default function PanelDotacion() {
       <div className="card">
         <div className="section-title" style={{ marginTop: 0 }}>Colaboradores</div>
         <div className="meta" style={{ marginBottom: 12 }}>
-          Cuántos somos hoy. Es el número que divide lo encubado en el banner
+          Cuántos somos hoy. Es el número que divide los transformadores aprobados por Laboratorio en el banner
           <strong> “¡Multipliquemos para poder competir!”</strong>. Sumá o restá cuando entra o se va alguien.
         </div>
 

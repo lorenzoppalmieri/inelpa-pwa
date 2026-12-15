@@ -6,9 +6,9 @@ import { fechaLocalISO } from '../../lib/time'
 // ============================================================
 // v2.77 — Datos del banner "¡Multipliquemos para poder competir!".
 //
-// Vienen del SERVIDOR (función `indicador_competencia`), no de Dexie: un
-// operario solo tiene en su tablet las tareas de su sector, así que no podría
-// contar lo encubado en Montaje PO.
+// Vienen del SERVIDOR (función `indicador_competencia`), no de Dexie: no todos
+// los equipos tienen el laboratorio en su tablet. v2.78: el número son los
+// trafos ENSAYADOS Y APROBADOS por Laboratorio en el mes.
 //
 // Offline: se guarda el último valor en localStorage y se muestra ese, con la
 // hora en que se trajo. Se refresca cada 10 minutos, al volver la conexión, al
@@ -18,7 +18,8 @@ import { fechaLocalISO } from '../../lib/time'
 export interface DatosCompetir {
   /** 'YYYY-MM' del conteo. */
   mes: string
-  encubados: number
+  /** Trafos aprobados por Laboratorio en el mes. */
+  aprobados: number
   dotacion: number
   dotacionActualizadaEn?: string
   dotacionActualizadaPor?: string
@@ -26,7 +27,8 @@ export interface DatosCompetir {
   traidoEn: string
 }
 
-const CLAVE_CACHE = 'inelpa.competir.v1'
+// v2.78: clave nueva. La v1 guardaba lo encubado; no se puede mostrar como aprobados.
+const CLAVE_CACHE = 'inelpa.competir.v2'
 const CADA_MS = 10 * 60 * 1000
 const MIN_ENTRE_PEDIDOS_MS = 60 * 1000
 
@@ -45,7 +47,7 @@ function leerCache(): DatosCompetir | null {
 }
 
 interface RespuestaRpc {
-  encubados?: number | string | null
+  aprobados?: number | string | null
   dotacion?: number | string | null
   dotacion_actualizada_en?: string | null
   dotacion_actualizada_por?: string | null
@@ -67,9 +69,12 @@ export function useIndicadorCompetir(): { datos: DatosCompetir | null; sinConexi
       const { data, error } = await supabase.rpc('indicador_competencia', { p_desde: desdeISO, p_hasta: hastaISO })
       if (error || !data) { setSinConexion(true); return }
       const r = data as RespuestaRpc
+      // Base con la función vieja (v2.77, sin 'aprobados'): no se muestra nada
+      // antes que mostrar lo encubado como si fuera lo aprobado.
+      if (r.aprobados === undefined) { setSinConexion(true); return }
       const nuevo: DatosCompetir = {
         mes: mesActual(hoy),
-        encubados: Number(r.encubados) || 0,
+        aprobados: Number(r.aprobados) || 0,
         dotacion: Number(r.dotacion) || 0,
         dotacionActualizadaEn: r.dotacion_actualizada_en ?? undefined,
         dotacionActualizadaPor: r.dotacion_actualizada_por ?? undefined,
