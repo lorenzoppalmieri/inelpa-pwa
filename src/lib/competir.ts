@@ -4,7 +4,8 @@ import { fechaLocalISO } from './time'
 // ============================================================
 // v2.77 — "¡MULTIPLIQUEMOS PARA PODER COMPETIR!"
 //
-// Ratio de la campaña: transformadores encubados por colaborador AL AÑO.
+// Ratio de la campaña: transformadores aprobados por Laboratorio, por
+// colaborador, AL AÑO.
 //   - Partimos de 1/18.
 //   - La competencia produce 1/42.
 //
@@ -14,10 +15,11 @@ import { fechaLocalISO } from './time'
 //   - el 42 (y el 18) se PRORRATEAN al mes y a "lo que va del mes", para poder
 //     decir "a esta altura la competencia llevaría N trafos".
 //
-// Qué es "encubado": tarea finalizada de Montaje PO Rural o PO Distribución,
-// sin reparaciones ni prototipos. Lo cuenta el servidor (función SQL
-// `indicador_competencia`), porque un operario no puede leer las tareas de
-// otros sectores.
+// Qué cuenta (v2.78): transformador ENSAYADO Y APROBADO por Laboratorio, una
+// sola vez por N° de serie, en el mes de su primera aprobación; sin
+// reparaciones de servicio. Lo cuenta el servidor (función SQL
+// `indicador_competencia`, ver docs/supabase_competir_lab_v2.78.sql), porque
+// no todos los equipos tienen el laboratorio en su tablet.
 //
 // Días hábiles: lunes a viernes menos feriados cargados (mismo criterio que
 // Ausentismo). El sábado de devolución no se cuenta como día: lo que se
@@ -33,7 +35,8 @@ const MIN_DIAS_PARA_PROYECTAR = 1
 export interface IndicadorCompetir {
   /** 'YYYY-MM' del período. */
   mes: string
-  encubados: number
+  /** Trafos aprobados por Laboratorio en el mes. */
+  aprobados: number
   dotacion: number
   habilesMes: number
   /** Días hábiles ya transcurridos del mes, con la fracción del turno de hoy. */
@@ -80,7 +83,7 @@ export function fraccionTurnoHoy(ahora: Date): number {
   return Math.min(1, Math.max(0, (min - 7 * 60) / (cierre - 7 * 60)))
 }
 
-export function calcularIndicador(encubados: number, dotacion: number, ahora: Date = new Date()): IndicadorCompetir {
+export function calcularIndicador(aprobados: number, dotacion: number, ahora: Date = new Date()): IndicadorCompetir {
   const { desde, ultimo } = limitesDelMes(ahora)
   const hoy = fechaLocalISO(ahora)
   const ayer = fechaLocalISO(new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() - 1, 12))
@@ -93,7 +96,7 @@ export function calcularIndicador(encubados: number, dotacion: number, ahora: Da
   const habilesTranscurridos = completos + (hoyHabil ? fraccionTurnoHoy(ahora) : 0)
 
   const dot = Number.isFinite(dotacion) && dotacion > 0 ? dotacion : 0
-  const enc = Number.isFinite(encubados) && encubados > 0 ? encubados : 0
+  const enc = Number.isFinite(aprobados) && aprobados > 0 ? aprobados : 0
   const porDia = (ratio: number) => (habilesAnio > 0 ? (ratio * dot) / habilesAnio : 0)
 
   const ratioActual = dot > 0 && habilesAnio > 0 && habilesTranscurridos >= MIN_DIAS_PARA_PROYECTAR
@@ -102,7 +105,7 @@ export function calcularIndicador(encubados: number, dotacion: number, ahora: Da
 
   return {
     mes: desde.slice(0, 7),
-    encubados: enc,
+    aprobados: enc,
     dotacion: dot,
     habilesMes,
     habilesTranscurridos,
