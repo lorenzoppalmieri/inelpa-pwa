@@ -201,6 +201,13 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
       window.alert('Esta tarea no se puede finalizar porque nunca se inició.\n\nTocá "▶ Iniciar tarea" primero: sin hora de arranque no se puede medir cuánto llevó.')
       return
     }
+    // v2.79: un transformador NO pasa a Laboratorio sin N° de serie. Al
+    // finalizar Montaje PO se crea su ficha de ensayo, así que sin serie no se
+    // finaliza: la serie la carga Planificación en la tarea (Editar tarea).
+    if ((tarea.sectorId === 'montaje_po_dist' || tarea.sectorId === 'montaje_po_rural') && !tarea.nroTransformador?.trim()) {
+      window.alert('Esta tarea no tiene N° de serie del transformador.\n\nSin serie no puede pasar a Laboratorio. Pedile a Planificación que lo cargue en la tarea y después volvé a tocar Finalizar.')
+      return
+    }
     const datosBobinado = validarBobinado()
     if (datosBobinado === false) return // falta data obligatoria de bobinado
     const ok = window.confirm('Control de calidad: ¿la pieza esta OK? (Aceptar = OK, Cancelar = con defecto)')
@@ -314,6 +321,12 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
         </div>
       </div>
 
+      {/* v2.79: avisar ANTES de llegar a Finalizar que falta la serie. */}
+      {(tarea.sectorId === 'montaje_po_dist' || tarea.sectorId === 'montaje_po_rural') && !tarea.nroTransformador?.trim() && tarea.estado !== 'finalizada' && (
+        <div className="meta" style={{ color: 'var(--rojo)', fontWeight: 700, marginBottom: 4 }}>
+          ⚠ Falta el N° de serie: sin él no se puede finalizar ni pasar a Laboratorio. Avisá a Planificación.
+        </div>
+      )}
       <div className="meta">
         {tarea.nroTransformador && <>N° transformador: <strong>{tarea.nroTransformador}</strong> · </>}
         {/* v1.3: el "Tiempo estandar" NO se muestra al operario (evita que regule el ritmo

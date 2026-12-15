@@ -37,11 +37,16 @@ export async function noConformidadDesdeLaboratorio(t: TareaLaboratorio, usuario
   }
 
   const rechazados = ENSAYOS_LAB.filter((e) => estadoEnsayo(t, e.key) === 'rechazado')
+  // v2.79: Laboratorio ya no marca ensayo por ensayo, solo Aprobado/Rechazado
+  // con motivo. Sin ensayos marcados, el motivo ES la descripción.
+  const queFallo = rechazados.length
+    ? `Ensayos rechazados: ${rechazados.map((e) => e.label).join(', ')}.${t.comentario ? ` Observación: ${t.comentario}` : ''}`
+    : `Rechazado por Laboratorio. Motivo: ${t.comentario || 'sin especificar'}`
   const id = crypto.randomUUID(), now = new Date().toISOString()
   const evento: EventoSGO = {
     id, codigo: codigoEventoSGO(new Date(), id), tipo: 'no_conformidad', pilar: 'calidad',
     titulo: `Rechazo de Laboratorio${t.nroSerie ? ` · Serie ${t.nroSerie}` : ''}`,
-    descripcion: `Ensayos rechazados: ${rechazados.map((e) => e.label).join(', ') || 'sin clasificar'}.${t.comentario ? ` Observación: ${t.comentario}` : ''}`,
+    descripcion: queFallo,
     severidad: 'alta', estado: 'abierto', areaId: 'laboratorio',
     laboratorioId: t.id, ordenId: t.ordenId, nroSerie: t.nroSerie, modelo: t.modelo,
     defectoCodigo: ENSAYO_A_DEFECTO[rechazados[0]?.key] ?? 'OTRO', cantidadAfectada: 1,
@@ -50,7 +55,9 @@ export async function noConformidadDesdeLaboratorio(t: TareaLaboratorio, usuario
     responsable: RESPONSABLE_INVESTIGACION_RETRABAJO,
     disposicion: 'pendiente',
     retrabajo: crearDatosRetrabajo('laboratorio', t.finalizada ?? now, {
-      causaRegistrada: `Ensayo rechazado: ${rechazados.map((e) => e.label).join(', ') || 'sin clasificar'}`,
+      causaRegistrada: rechazados.length
+        ? `Ensayo rechazado: ${rechazados.map((e) => e.label).join(', ')}`
+        : `Ensayo rechazado: ${t.comentario || 'sin especificar'}`,
       observacionOrigen: t.comentario, procesoDeteccion: 'LABORATORIO',
     }),
     creadoEn: now, actualizadoEn: now,
