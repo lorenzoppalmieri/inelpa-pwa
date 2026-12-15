@@ -16,6 +16,10 @@ import ConfirmarAccion from '../ui/ConfirmarAccion'
 import VisorPlano from '../planos/VisorPlano'
 import { generarAvisoDesdeParada, esCausaMantenimiento } from '../../mantenimiento/avisos'
 import { noConformidadDesdeDefectoTarea, noConformidadDesdeParada, paradasCalidad } from '../../sgo/integraciones'
+import ChecklistCalidad, { type ResultadoChecklist } from '../../calidad/ChecklistCalidad'
+import { formularioParaTarea, idControlTarea, textoDefecto, type ControlCalidad } from '../../calidad/controles'
+import type { FormularioId } from '../../calidad/formularios'
+import { guardarControlCalidad } from '../../sync/syncEngine'
 
 const ESTADO_CHIP: Record<string, string> = {
   pendiente: 'e-pendiente', en_proceso: 'e-proceso', pausada: 'e-pausa', finalizada: 'e-finalizado',
@@ -89,6 +93,13 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
   // Las funciones de abajo no cambian: solo se las llama después del "Sí".
   // ============================================================
   const [confirmar, setConfirmar] = useState<null | 'iniciar' | 'finalizar' | 'reanudar'>(null)
+  // v2.80: planilla de control de calidad abierta al finalizar (con lo ya validado).
+  const [checklist, setChecklist] = useState<null | {
+    formularioId?: FormularioId
+    elegirHerreria: boolean
+    datosBobinado: DatosBobinado | null
+    loteProducido?: string
+  }>(null)
   const [paradaPendiente, setParadaPendiente] = useState<{ causa: CausaParada; obs: string } | null>(null)
 
   function pedirIniciar() {
@@ -210,9 +221,47 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
     }
     const datosBobinado = validarBobinado()
     if (datosBobinado === false) return // falta data obligatoria de bobinado
+    // v2.80: si el sector tiene planilla RIT, se completa la planilla en vez
+    // del "¿la pieza está OK?". La tarea se cierra cuando se guarda la planilla.
+    const fid = formularioParaTarea(tarea, componentePorCodigo(tarea.componenteCodigo)?.categoria)
+    if (fid) {
+      setChecklist({
+        formularioId: fid === 'elegir_herreria' ? undefined : fid,
+        elegirHerreria: fid === 'elegir_herreria',
+        datosBobinado, loteProducido: undefined,
+      })
+      return
+    }
     const ok = window.confirm('Control de calidad: ¿la pieza esta OK? (Aceptar = OK, Cancelar = con defecto)')
     let defecto: string | undefined
     if (!ok) defecto = window.prompt('Describir el defecto / rechazo:') || 'Defecto no especificado'
+    await cerrarTarea(ok, defecto, datosBobinado, undefined)
+  }
+
+  // v2.80: guarda la planilla y cierra la tarea con su resultado. Un "No" no
+  // frena: la tarea queda con defecto y abre la No Conformidad, como siempre.
+  async function guardarChecklist(r: ResultadoChecklist) {
+    if (!checklist) return
+    const ahoraISO = new Date().toISOString()
+    // Tablet compartida: firma la persona que hizo la tarea, no la cuenta de equipo.
+    const firma = esCuentaEquipo(usuario)
+      ? (usuarios.find((u) => u.id === tarea.operarioId)?.usuario ?? usuario?.usuario)
+      : usuario?.usuario
+    const c: ControlCalidad = {
+      id: idControlTarea(tarea.id),
+      formulario: r.formulario.id, rit: r.formulario.rit, version: r.formulario.version,
+      tareaId: tarea.id, sectorId: tarea.sectorId, linea: sector.linea,
+      modelo: tarea.modelo, nroSerie: tarea.nroTransformador || undefined, ot: orden?.nroOrden,
+      respuestas: r.respuestas, datos: r.datos, resultado: r.resultado, itemsNo: r.noItems.length,
+      completadoPor: firma, completadoEn: ahoraISO, actualizado: ahoraISO,
+    }
+    await guardarControlCalidad(c)
+    const { datosBobinado, loteProducido } = checklist
+    setChecklist(null)
+    await cerrarTarea(r.resultado === 'ok', textoDefecto(r.formulario, r.noItems), datosBobinado, loteProducido)
+  }
+
+  async function cerrarTarea(ok: boolean, defecto: string | undefined, datosBobinado: DatosBobinado | null, loteProducido: string | undefined) {
     const finReal = new Date().toISOString()
     const paradas = tarea.paradas.map((p) => (p.fin ? p : { ...p, fin: finReal }))
     // La hora de recuperacion es la de ESTA tarea (toggle por tarjeta).
@@ -530,6 +579,18 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
           textoSi="Sí, reanudar" tono="verde"
           onSi={() => { setConfirmar(null); void reanudar() }}
           onNo={() => setConfirmar(null)}
+        />
+      )}
+
+      {checklist && (
+        <ChecklistCalidad
+          formularioId={checklist.formularioId}
+          elegirHerreria={checklist.elegirHerreria}
+          encabezado={detallePieza}
+          quien={`Colaborador: ${responsable ?? usuario?.nombre ?? ''}`}
+          textoGuardar="Guardar y finalizar"
+          onGuardar={guardarChecklist}
+          onCancelar={() => setChecklist(null)}
         />
       )}
 

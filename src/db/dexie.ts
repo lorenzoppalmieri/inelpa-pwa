@@ -13,6 +13,7 @@ import type { ActividadAgendaISO } from '../sgo/agendaISO'
 import type { ComentarioTareaSGO, TareaSGO } from '../sgo/tareasSGO'
 import type { AvisoMantPendiente } from '../mantenimiento/types'
 import type { PersonalLogistica } from '../logistica/personal'
+import type { ControlCalidad } from '../calidad/controles'
 
 // ============================================================
 // Capa offline-first con IndexedDB (via Dexie).
@@ -62,6 +63,8 @@ export class InelpaDB extends Dexie {
   // mant_avisos). El flush lo hace src/mantenimiento/avisos.ts.
   avisosMant!: Table<AvisoMantPendiente, string>
   personalLogistica!: Table<PersonalLogistica, string>
+  // v2.80 — controles de calidad (planillas RIT 8.5.1 en digital).
+  controlesCalidad!: Table<ControlCalidad, string>
 
   constructor() {
     super('inelpa_pwa')
@@ -231,6 +234,11 @@ export class InelpaDB extends Dexie {
     // esas versiones lleguen a producción.
     this.version(36).stores({
       personalLogistica: 'id, origen',
+    })
+    // v2.80 — controles de calidad. Se busca por tarea (el del colaborador) y
+    // por ficha de laboratorio (el control final del trafo).
+    this.version(37).stores({
+      controlesCalidad: 'id, tareaId, laboratorioId, formulario',
     })
   }
 }

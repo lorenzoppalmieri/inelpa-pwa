@@ -1,0 +1,209 @@
+import { useMemo, useState, type ReactNode } from 'react'
+import { FORMULARIOS_CALIDAD, itemsDe, type FormularioCalidad, type FormularioId, type ItemCalidad } from './formularios'
+import {
+  faltantes, resumenControl, respuestaEfectiva, respuestasFinales,
+  type ItemNo, type RespuestaCalidad, type RespuestaItem,
+} from './controles'
+
+// ============================================================
+// v2.80 — LA PLANILLA EN LA TABLET.
+//
+// Misma planilla que en papel: cada punto se marca OK o No (y "No aplica" solo
+// donde la planilla lo condiciona). Un "No" pide una observación corta. Los
+// espesores de pintura se miden: el OK/No sale solo del valor contra la
+// tolerancia.
+//
+// No se puede guardar a medias: hasta que todo esté respondido, el botón dice
+// cuántos puntos faltan. Botones grandes: se usa con guantes y de pie.
+// ============================================================
+
+export interface ResultadoChecklist {
+  formulario: FormularioCalidad
+  respuestas: Record<string, RespuestaCalidad>
+  datos: Record<string, string>
+  resultado: 'ok' | 'con_no'
+  noItems: ItemNo[]
+}
+
+const BOTONES: { r: RespuestaItem; label: string; on: string; fg: string }[] = [
+  { r: 'ok', label: 'OK', on: 'var(--estado-fin)', fg: '#05230f' },
+  { r: 'no', label: 'No', on: 'var(--rojo)', fg: '#fff' },
+  { r: 'na', label: 'No aplica', on: 'var(--texto-tenue)', fg: '#fff' },
+]
+
+export default function ChecklistCalidad({
+  formularioId, elegirHerreria = false, encabezado, quien, inicial, textoGuardar, soloLectura = false,
+  onGuardar, onCancelar,
+}: {
+  formularioId?: FormularioId
+  /** Soldadura Distribución con pieza no identificada: primero se elige tapa/tanque o cuba. */
+  elegirHerreria?: boolean
+  encabezado?: ReactNode
+  /** "Colaborador: Juan Pérez" / "Encargado de Montaje: ..." */
+  quien?: string
+  inicial?: { respuestas: Record<string, RespuestaCalidad>; datos: Record<string, string> }
+  textoGuardar: string
+  soloLectura?: boolean
+  onGuardar?: (r: ResultadoChecklist) => void | Promise<void>
+  onCancelar: () => void
+}) {
+  const [elegido, setElegido] = useState<FormularioId | undefined>(formularioId)
+  const [respuestas, setRespuestas] = useState<Record<string, RespuestaCalidad>>(inicial?.respuestas ?? {})
+  const [datos, setDatos] = useState<Record<string, string>>(inicial?.datos ?? {})
+  const [guardando, setGuardando] = useState(false)
+  const f = elegido ? FORMULARIOS_CALIDAD[elegido] : undefined
+
+  const falta = useMemo(() => (f ? faltantes(f, respuestas, datos) : []), [f, respuestas, datos])
+  const resumen = useMemo(() => (f ? resumenControl(f, respuestas, datos) : null), [f, respuestas, datos])
+  const total = f ? itemsDe(f).length : 0
+  const respondidos = f ? itemsDe(f).filter((it) => respuestaEfectiva(it, respuestas, datos)).length : 0
+
+  function marcar(it: ItemCalidad, r: RespuestaItem) {
+    if (soloLectura) return
+    setRespuestas((prev) => {
+      const actual = prev[it.cod]
+      // Tocar de nuevo la misma opción la desmarca (por si fue sin querer).
+      if (actual?.r === r) { const n = { ...prev }; delete n[it.cod]; return n }
+      return { ...prev, [it.cod]: { r, obs: r === 'no' ? actual?.obs : undefined } }
+    })
+  }
+  function obs(cod: string, texto: string) {
+    setRespuestas((prev) => ({ ...prev, [cod]: { ...(prev[cod] ?? { r: 'no' }), obs: texto } }))
+  }
+
+  async function guardar() {
+    if (!f || !resumen || falta.length || !onGuardar) return
+    setGuardando(true)
+    try {
+      await onGuardar({
+        formulario: f,
+        respuestas: respuestasFinales(f, respuestas, datos),
+        datos: Object.fromEntries(Object.entries(datos).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v !== '')),
+        resultado: resumen.resultado,
+        noItems: resumen.noItems,
+      })
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  // ---------- Paso previo: qué pieza de herrería es ----------
+  if (!f && elegirHerreria) {
+    return (
+      <div className="modal-overlay" onClick={onCancelar}>
+        <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <h2 style={{ marginTop: 0 }}>Control de calidad</h2>
+          {encabezado}
+          <div className="meta" style={{ margin: '10px 0' }}>¿Qué pieza terminaste?</div>
+          <div className="row-actions">
+            <button className="btn btn-primary" style={{ flex: 1, minHeight: 64, fontSize: '1.1rem', fontWeight: 800 }} onClick={() => setElegido('herr_tapa_tanque')}>Tapa / Tanque</button>
+            <button className="btn btn-primary" style={{ flex: 1, minHeight: 64, fontSize: '1.1rem', fontWeight: 800 }} onClick={() => setElegido('herr_cuba')}>Cuba</button>
+          </div>
+          <button className="btn btn-bloque" style={{ marginTop: 12 }} onClick={onCancelar}>Cancelar</button>
+        </div>
+      </div>
+    )
+  }
+  if (!f) return null
+
+  let grupoPrevio: string | undefined
+  const fila = (it: ItemCalidad) => {
+    const r = respuestaEfectiva(it, respuestas, datos)
+    const cabeceraGrupo = it.grupo && it.grupo !== grupoPrevio
+    grupoPrevio = it.grupo
+    return (
+      <div key={it.cod}>
+        {cabeceraGrupo && <div className="meta" style={{ fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.04em', margin: '10px 0 4px' }}>{it.grupo}</div>}
+        <div style={{
+          display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '8px 0',
+          borderBottom: '1px solid var(--borde)', paddingLeft: it.grupo ? 10 : 0,
+        }}>
+          <div style={{ flex: 1, minWidth: 220, fontSize: '.95rem' }}>
+            <strong style={{ color: 'var(--texto-tenue)', marginRight: 6 }}>{it.cod})</strong>{it.texto}
+          </div>
+          {it.medicion ? (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input className="input" inputMode="decimal" style={{ width: 110, minHeight: 44, fontWeight: 800, textAlign: 'center' }}
+                placeholder="medido" value={datos[it.medicion.campo] ?? ''} disabled={soloLectura}
+                onChange={(e) => setDatos((d) => ({ ...d, [it.medicion!.campo]: e.target.value }))} />
+              <span className="meta">{it.medicion.unidad}</span>
+              {r && <span className="estado-chip" style={{ background: r === 'ok' ? 'var(--estado-fin)' : 'var(--rojo)', color: r === 'ok' ? '#05230f' : '#fff' }}>{r === 'ok' ? 'OK' : 'Fuera de tolerancia'}</span>}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', gap: 6 }}>
+              {BOTONES.filter((b) => b.r !== 'na' || it.admiteNA).map((b) => {
+                const on = r === b.r
+                return (
+                  <button key={b.r} type="button" disabled={soloLectura} onClick={() => marcar(it, b.r)}
+                    style={{
+                      minWidth: b.r === 'na' ? 92 : 64, minHeight: 44, borderRadius: 10, cursor: 'pointer', fontWeight: 800,
+                      fontSize: '.95rem', fontFamily: 'inherit',
+                      border: `2px solid ${on ? b.on : 'var(--borde)'}`, background: on ? b.on : 'transparent', color: on ? b.fg : 'var(--texto)',
+                    }}>
+                    {b.label}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {r === 'no' && !it.medicion && (
+            <input className="input" style={{ flexBasis: '100%', borderColor: respuestas[it.cod]?.obs?.trim() ? undefined : 'var(--rojo)' }}
+              placeholder="¿Qué encontraste? (obligatorio)" value={respuestas[it.cod]?.obs ?? ''} disabled={soloLectura}
+              onChange={(e) => obs(it.cod, e.target.value)} />
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="modal-overlay">
+      <div className="modal modal-flex" style={{ maxWidth: 900, width: '97%', maxHeight: '94vh' }}>
+        <div className="modal-head">
+          <div style={{ fontWeight: 900, fontSize: '1.1rem' }}>{f.titulo}</div>
+          <div className="meta">{f.rit} · Versión {f.version}{quien ? ` · ${quien}` : ''}</div>
+          {encabezado && <div style={{ marginTop: 6 }}>{encabezado}</div>}
+        </div>
+
+        <div className="modal-cuerpo">
+          {f.campos.length > 0 && (
+            <div className="form-grid" style={{ marginBottom: 8 }}>
+              {f.campos.map((c) => (
+                <div className="field" key={c.key}>
+                  <label>{c.etiqueta}{c.obligatorio ? ' *' : ''}</label>
+                  <input className="input" type={c.tipo === 'hora' ? 'time' : 'text'} value={datos[c.key] ?? ''} placeholder={c.placeholder}
+                    disabled={soloLectura} onChange={(e) => setDatos((d) => ({ ...d, [c.key]: e.target.value }))} />
+                </div>
+              ))}
+            </div>
+          )}
+          {f.secciones.map((s) => (
+            <div key={s.titulo}>
+              {f.secciones.length > 1 && <div className="section-title" style={{ margin: '12px 0 4px' }}>{s.titulo}</div>}
+              {s.items.map(fila)}
+            </div>
+          ))}
+        </div>
+
+        <div className="modal-pie">
+          {!soloLectura && (
+            <div className="meta" style={{ marginBottom: 8 }}>
+              {respondidos} de {total} puntos
+              {resumen && resumen.noItems.length > 0 && <strong style={{ color: 'var(--rojo)' }}> · {resumen.noItems.length} en No (queda registrado como defecto)</strong>}
+              {falta.length > 0 && <span> · falta: {falta.slice(0, 4).join(', ')}{falta.length > 4 ? ` y ${falta.length - 4} más` : ''}</span>}
+            </div>
+          )}
+          <div className="row-actions">
+            <button className="btn" style={{ flex: 1, minHeight: 48 }} onClick={onCancelar} disabled={guardando}>{soloLectura ? 'Cerrar' : 'Cancelar'}</button>
+            {!soloLectura && (
+              <button className={'btn ' + (resumen?.resultado === 'con_no' ? 'btn-naranja' : 'btn-verde')} style={{ flex: 2, minHeight: 48, fontWeight: 900 }}
+                disabled={falta.length > 0 || guardando} onClick={() => void guardar()}>
+                {guardando ? 'Guardando…' : falta.length > 0 ? `Faltan ${falta.length}` : textoGuardar}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

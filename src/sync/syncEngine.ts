@@ -9,6 +9,7 @@ import type { ControlProgramadoSGO, EjecucionControlSGO } from '../sgo/controles
 import { activarPonerseAlDia, desactivarPonerseAlDia, ponerseAlDiaTareas } from './ponerseAlDia'
 import { traerTodoDeEstricto } from '../lib/supabaseFetch'
 import { personalFromRow, personalToRow, type PersonalLogistica, type PersonalLogisticaRow } from '../logistica/personal'
+import { controlCalidadFromRow, controlCalidadToRow, type ControlCalidad, type ControlCalidadRow } from '../calidad/controles'
 import { registrarError } from '../lib/registroErrores'
 import type { ActividadAgendaISO } from '../sgo/agendaISO'
 import type { ComentarioTareaSGO, TareaSGO } from '../sgo/tareasSGO'
@@ -253,6 +254,12 @@ export async function fetchInicial(rol?: Rol): Promise<'ok' | 'sin_sesion' | 'er
     // Se lanza acá y se espera más abajo: corre en paralelo con el resto.
     const personalLogP = traerTodoDeEstricto<PersonalLogisticaRow>('logistica_personal', () =>
       sb.from('logistica_personal').select('*').order('id') as unknown as ConsultaPaginable<PersonalLogisticaRow>, 1)
+    // v2.80 — controles de calidad. La tablet del operario no los baja: solo
+    // los escribe (al finalizar). Los leen encargados, planificación y Despacho.
+    const controlesCalidadP = rol === 'operario'
+      ? Promise.resolve(null)
+      : traerTodoDeEstricto<ControlCalidadRow>('controles_calidad', () =>
+          sb.from('controles_calidad').select('*').order('id') as unknown as ConsultaPaginable<ControlCalidadRow>, 1)
 
     const [maqs, usrs, uss, ords, semis, objs, tlog, slog, fers, auss, cortes, msgs, lects, ests, desp, flts, labs, plts, eventosSgo, accionesSgo, indicadoresSgo, medicionesSgo, auditoriaSgo, controlesSgo, ejecucionesSgo, agendaIso, tareasSgo, comentariosTareasSgo, dtec, eppCol, eppEnt, eppSol, eppReg] = await Promise.all([
       traerTodo('maquinas'),
@@ -344,6 +351,9 @@ export async function fetchInicial(rol?: Rol): Promise<'ok' | 'sin_sesion' | 'er
       await db.personalLogistica.clear()
       await db.personalLogistica.bulkPut(personalLog.map(personalFromRow))
     }
+    // Sin clear: un control recién completado que todavía no subió no se pierde.
+    const controlesCalidad = await controlesCalidadP
+    if (controlesCalidad) await db.controlesCalidad.bulkPut(controlesCalidad.map(controlCalidadFromRow))
 
     if (dtec.data) {
       const filas = (dtec.data as Record<string, unknown>[]).map((f, i) => ({
@@ -425,6 +435,8 @@ let canal: RealtimeChannel | null = null
 // (SQL sin correr), el error de suscripción queda acá y no corta el tiempo
 // real de producción, logística y SGO.
 let canalEpp: RealtimeChannel | null = null
+// v2.80 — controles de calidad, también aparte (mismo motivo que EPP).
+let canalCalidad: RealtimeChannel | null = null
 
 type Payload = RealtimePostgresChangesPayload<Record<string, unknown>>
 
@@ -628,6 +640,20 @@ async function onReglaEppChange(payload: Payload) {
   await db.reglasEpp.put(reglaEppFromRow(payload.new as unknown as ReglaEppRow))
 }
 
+async function onControlCalidadChange(payload: Payload) {
+  if (payload.eventType === 'DELETE') { await db.controlesCalidad.delete((payload.old as { id: string }).id); return }
+  await db.controlesCalidad.put(controlCalidadFromRow(payload.new as unknown as ControlCalidadRow))
+}
+function suscribirRealtimeCalidad() {
+  if (!supabase || canalCalidad) return
+  canalCalidad = supabase
+    .channel('inelpa-calidad')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'controles_calidad' }, onControlCalidadChange)
+    .subscribe((estado) => {
+      if (estado === 'CHANNEL_ERROR') console.warn('[sync] tiempo real de controles de calidad no disponible (¿falta el SQL v2.80?)')
+    })
+}
+
 async function onPersonalLogisticaChange(payload: Payload) {
   if (payload.eventType === 'DELETE') { await db.personalLogistica.delete((payload.old as { id: string }).id); return }
   await db.personalLogistica.put(personalFromRow(payload.new as unknown as PersonalLogisticaRow))
@@ -657,6 +683,7 @@ export function estadoTiempoRealSync(): { estado: string; en?: string } { return
 
 function suscribirRealtime() {
   suscribirRealtimeEpp()
+  suscribirRealtimeCalidad()
   if (!supabase || canal) return
   canal = supabase
     .channel('inelpa-sync')
@@ -722,6 +749,8 @@ export async function detenerSync(): Promise<void> {
   canal = null
   if (canalEpp && supabase) { await supabase.removeChannel(canalEpp) }
   canalEpp = null
+  if (canalCalidad && supabase) { await supabase.removeChannel(canalCalidad) }
+  canalCalidad = null
   syncActiva = false
 }
 
@@ -897,6 +926,7 @@ async function empujar(op: SyncOp): Promise<EmpujeResultado> {
         : op.entidad === 'solicitud_epp' ? 'epp_solicitudes'
         : op.entidad === 'regla_epp' ? 'epp_reglas'
         : op.entidad === 'personal_logistica' ? 'logistica_personal'
+        : op.entidad === 'control_calidad' ? 'controles_calidad'
         : 'paradas'
       const { error } = await supabase.from(tabla).delete().eq('id', op.entidadId)
       if (error) return fallo(`delete ${op.entidad}`, error.message)
@@ -969,6 +999,11 @@ async function empujar(op: SyncOp): Promise<EmpujeResultado> {
       case 'personal_logistica': {
         const { error } = await supabase.from('logistica_personal').upsert(personalToRow(op.payload as PersonalLogistica), { onConflict: 'id' })
         if (error) return fallo('upsert personal_logistica', error.message)
+        return OK_EMPUJE
+      }
+      case 'control_calidad': {
+        const { error } = await supabase.from('controles_calidad').upsert(controlCalidadToRow(op.payload as ControlCalidad), { onConflict: 'id' })
+        if (error) return fallo('upsert control_calidad', error.message)
         return OK_EMPUJE
       }
       case 'regla_epp': {
@@ -1599,4 +1634,11 @@ export async function eliminarReglaEpp(g: ReglaEpp): Promise<void> {
 export async function guardarPersonalLogistica(p: PersonalLogistica): Promise<void> {
   await db.personalLogistica.put(p)
   await encolar({ entidad: 'personal_logistica', entidadId: p.id, tipo: 'upsert', payload: p })
+}
+
+// v2.80 — control de calidad (planilla RIT completada). Offline-first: el
+// operario lo completa al finalizar aunque no haya señal.
+export async function guardarControlCalidad(c: ControlCalidad): Promise<void> {
+  await db.controlesCalidad.put(c)
+  await encolar({ entidad: 'control_calidad', entidadId: c.id, tipo: 'upsert', payload: c })
 }
