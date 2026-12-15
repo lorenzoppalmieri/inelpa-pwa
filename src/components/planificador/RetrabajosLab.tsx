@@ -48,8 +48,15 @@ export default function RetrabajosLab() {
         <div key={t.id} className="pareto-row" style={{ marginBottom: 8, alignItems: 'flex-start' }}>
           <div style={{ flex: 1 }}>
             <strong>{t.modelo}{t.nroSerie ? ` · Serie ${t.nroSerie}` : ''}</strong>
-            <div className="meta" style={{ color: 'var(--rojo)' }}>✗ Rechazó: {rechazados(t) || '—'}</div>
-            {t.comentario ? <div className="meta" style={{ fontStyle: 'italic' }}>📝 {t.comentario}</div> : null}
+            {/* v2.79: Laboratorio ya no marca ensayo por ensayo; el motivo es lo que importa. */}
+            {rechazados(t)
+              ? <div className="meta" style={{ color: 'var(--rojo)' }}>✗ Rechazó: {rechazados(t)}</div>
+              : null}
+            {t.comentario
+              ? <div className="meta" style={{ color: rechazados(t) ? undefined : 'var(--rojo)', fontStyle: rechazados(t) ? 'italic' : undefined }}>
+                  {rechazados(t) ? '📝 ' : '✗ Motivo: '}{t.comentario}
+                </div>
+              : null}
             <div className="meta">{t.cliente || 'Stock'}{t.ot ? ` · OT ${t.ot}` : ''}{t.finalizada ? ` · ${fechaCorta(t.finalizada)}` : ''}</div>
           </div>
           <div className="row-actions">
