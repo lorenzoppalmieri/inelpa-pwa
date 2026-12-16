@@ -113,3 +113,24 @@ describe('anti-duplicados', () => {
     expect(filtroComentario("a'b")).toBe("Comments eq 'a''b'")
   })
 })
+
+describe('403 del proxy del Service Layer (IP no habilitada)', () => {
+  const html = { error: { message: '<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML 2.0//EN"><html><head><title>403 Forbidden</title></head></html>' } }
+  it('se reintenta solo (no queda en error) y se explica sin pegar el HTML', async () => {
+    const { esBloqueoDeAcceso } = await import('../logica.mjs')
+    expect(esBloqueoDeAcceso(403, html)).toBe(true)
+    expect(clasificarError(403, html)).toBe('reintentar')
+    const txt = explicarError(403, html)
+    expect(txt).toMatch(/IP pública/)
+    expect(txt).not.toMatch(/<html/i)
+  })
+  it('un 403 de SAP con código (permiso del usuario) sigue siendo de negocio', async () => {
+    const { esBloqueoDeAcceso } = await import('../logica.mjs')
+    const sap = { error: { code: -1029, message: { value: 'No permission for this action' } } }
+    expect(esBloqueoDeAcceso(403, sap)).toBe(false)
+    expect(clasificarError(403, sap)).toBe('negocio')
+  })
+  it('otra página HTML de error se resume', () => {
+    expect(explicarError(502, { error: { message: '<html><body>Bad gateway</body></html>' } })).toBe('respuesta no es de SAP (HTTP 502)')
+  })
+})

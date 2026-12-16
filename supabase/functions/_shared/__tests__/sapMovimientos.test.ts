@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { crearHandlerMovimientos } from '../sapMovimientos'
+import { MAX_TRAZA, crearHandlerMovimientos, limpiarTraza } from '../sapMovimientos'
 
 // ============================================================
 // v2.73 — Puente worker <-> Supabase de la cola de movimientos a SAP.
@@ -40,7 +40,7 @@ describe('sap-movimientos', () => {
     const r = await h(post({ accion: 'resultado', id: ID, resultado: 'ok', sapDocEntry: 116, sapDocNum: 27, otro: 'x' }))
     expect(r.status).toBe(200)
     expect(llamadas.resultado[0]).toEqual({
-      id: ID, resultado: 'ok', sapDocEntry: 116, sapDocNum: 27, emisiones: null, errorCodigo: null, errorMensaje: null,
+      id: ID, resultado: 'ok', sapDocEntry: 116, sapDocNum: 27, emisiones: null, errorCodigo: null, errorMensaje: null, traza: null,
     })
   })
 
@@ -58,5 +58,30 @@ describe('sap-movimientos', () => {
       resultado: async () => ({ ok: true }),
     })
     expect((await h(post({ accion: 'tomar' }))).status).toBe(500)
+  })
+})
+
+describe('v2.83: traza de cada llamada al Service Layer', () => {
+  it('pasa payload y respuesta, y descarta el /Login (lleva la clave)', async () => {
+    const { h, llamadas } = armar()
+    const traza = [
+      { metodo: 'POST', ruta: '/Login', payload: { UserName: 'pwa', Password: 'secreta' }, status: 200 },
+      { metodo: 'GET', ruta: '/ProductionOrders(612)', status: 200, respuesta: { AbsoluteEntry: 612 }, ms: 120 },
+      { metodo: 'POST', ruta: '/InventoryGenEntries', payload: { DocumentLines: [{ BaseType: 202, BaseEntry: 612 }] }, status: 201, respuesta: { DocEntry: 55, DocNum: 9 } },
+    ]
+    await h(post({ accion: 'resultado', id: ID, resultado: 'ok', traza }))
+    const t = (llamadas.resultado[0] as { traza: Array<Record<string, unknown>> }).traza
+    expect(t.map((x) => x.ruta)).toEqual(['/ProductionOrders(612)', '/InventoryGenEntries'])
+    expect(JSON.stringify(t)).not.toContain('secreta')
+    expect(t[1]).toMatchObject({ metodo: 'POST', status: 201, respuesta: { DocEntry: 55, DocNum: 9 } })
+  })
+
+  it('recorta lo enorme, tope de llamadas, e ignora basura sin fallar', () => {
+    const grande = { value: 'x'.repeat(50000) }
+    const t = limpiarTraza([{ metodo: 'GET', ruta: '/ProductionOrders(1)', respuesta: grande }, 'basura', null, { sinRuta: 1 }])!
+    expect(t).toHaveLength(1)
+    expect(t[0].respuesta).toHaveProperty('recortado')
+    expect(limpiarTraza(Array.from({ length: 100 }, () => ({ metodo: 'GET', ruta: '/x' })))).toHaveLength(MAX_TRAZA)
+    expect(limpiarTraza('no es lista')).toBeNull()
   })
 })

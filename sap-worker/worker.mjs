@@ -1,7 +1,7 @@
 // ============================================================
 // WORKER DE SAP — movimientos de producción PWA -> SAP B1 (v2.73)
 //
-// Corre en una PC de INELPA que llega al Service Layer (sapha-inelpa:50000).
+// Corre en una PC de INELPA con salida a internet y la IP pública habilitada en el Service Layer.
 // Cada N segundos:
 //   1. pide a Supabase (Edge Function sap-movimientos) los recibos pendientes;
 //   2. por cada uno: lee la OF en SAP, emite los componentes manuales (caso B)
@@ -91,13 +91,20 @@ async function pasada(cfg, sl, log) {
   for (const mov of movs) {
     log(`OF ${mov.docNum ?? mov.docEntry} · ${mov.itemCode} x ${mov.cantidad}${mov.lote ? ` lote ${mov.lote}` : ''}${mov.serie ? ` serie ${mov.serie}` : ''} (intento ${mov.intentos})`)
     let rep
+    sl.tomarTraza() // v2.83: la traza arranca limpia para cada movimiento
     try {
       rep = await procesar(sl, mov, log)
     } catch (e) {
       rep = { resultado: 'reintentar', errorCodigo: 'WORKER', errorMensaje: `Error del worker: ${e instanceof Error ? e.message : String(e)}` }
     }
+    // v2.83: cada llamada a SAP de este intento (payload + respuesta exacta) queda en
+    // la base (sap_mov_intentos) y se ve en Planificación → Envíos a SAP. Sin el /Login.
+    const traza = sl.tomarTraza()
+    for (const t of traza) {
+      if (t.metodo === 'POST') log(`  ${t.metodo} ${t.ruta} -> HTTP ${t.status}${t.respuesta?.DocNum ? ` · DocNum ${t.respuesta.DocNum}` : ''}`)
+    }
     log(`  -> ${rep.resultado}${rep.sapDocNum ? ` · recibo DocNum ${rep.sapDocNum}` : ''}${rep.errorMensaje ? ` · ${rep.errorMensaje}` : ''}`)
-    const inf = await puente(cfg, { accion: 'resultado', id: mov.id, ...rep })
+    const inf = await puente(cfg, { accion: 'resultado', id: mov.id, ...rep, traza })
     if (inf.status !== 200) log(`  !! no se pudo informar el resultado a Supabase (HTTP ${inf.status}). El movimiento vuelve a la cola en 10 minutos y se verificará en SAP.`)
   }
   return movs.length
@@ -114,7 +121,8 @@ async function probarConexion(cfg, sl, log) {
   const l = await sl.login()
   if (l.status !== 200) {
     log(`   ERROR al iniciar sesión: ${explicarError(l.status, l.data)}`)
-    log('   Si dice "Sin conexión": la PC no llega a sapha-inelpa:50000 (VPN / DNS / firewall).')
+    log('   Si dice "Sin conexión": la PC no llega al Service Layer (internet / DNS / firewall).')
+    log('   Si dice "Acceso bloqueado (HTTP 403)": la IP pública de esta PC no está habilitada; la habilita ALAMO / Seidor.')
     log('   Si menciona certificado (self signed / unable to verify): ver "Certificado" en README.md.')
     return
   }

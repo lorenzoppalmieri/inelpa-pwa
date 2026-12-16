@@ -10,7 +10,7 @@
 //        -> 200 { ok: true, movimientos: [...] }
 //   POST { "accion": "resultado", "id": "...", "resultado": "ok"|"reintentar"|"error"|"incierto",
 //          "sapDocEntry": 116, "sapDocNum": 27, "emisiones": [...], "errorCodigo": "-5002",
-//          "errorMensaje": "..." }
+//          "errorMensaje": "...", "traza": [{ metodo, ruta, payload, status, respuesta, ms }] }
 //        -> 200 { ok: true }
 //
 // Puro (dependencias por parámetro), igual que sapHandler: se prueba sin Deno.
@@ -26,6 +26,42 @@ export interface DepsMovimientos {
 
 const RESULTADOS = ['ok', 'reintentar', 'error', 'incierto']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Máximo de llamadas por intento que se guardan (un recibo con emisiones son ~5). */
+export const MAX_TRAZA = 30
+/** Tope por payload / respuesta: una OF completa de SAP puede pesar decenas de KB. */
+const MAX_JSON = 20000
+
+/**
+ * v2.83: deja pasar solo lo que sirve para auditar y nunca el /Login (lleva la
+ * clave). Lo que no tiene forma de traza se descarta en silencio: la traza es
+ * informativa y no puede hacer fallar el resultado del movimiento.
+ */
+export function limpiarTraza(x: unknown): Array<Record<string, unknown>> | null {
+  if (!Array.isArray(x)) return null
+  const recortar = (v: unknown) => {
+    if (v === undefined) return null
+    const txt = JSON.stringify(v)
+    return txt && txt.length > MAX_JSON ? { recortado: txt.slice(0, MAX_JSON) } : v
+  }
+  const out: Array<Record<string, unknown>> = []
+  for (const e of x) {
+    if (out.length >= MAX_TRAZA) break
+    if (e === null || typeof e !== 'object' || Array.isArray(e)) continue
+    const r = e as Record<string, unknown>
+    const ruta = typeof r.ruta === 'string' ? r.ruta.slice(0, 300) : ''
+    if (!ruta || /^\/?log(in|out)/i.test(ruta)) continue
+    out.push({
+      metodo: typeof r.metodo === 'string' ? r.metodo.slice(0, 10) : '?',
+      ruta,
+      payload: recortar(r.payload),
+      status: Number.isInteger(r.status) ? r.status : null,
+      respuesta: recortar(r.respuesta),
+      ms: Number.isInteger(r.ms) ? r.ms : null,
+    })
+  }
+  return out
+}
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8' } })
@@ -73,6 +109,8 @@ export function crearHandlerMovimientos(deps: DepsMovimientos) {
           emisiones: Array.isArray(body.emisiones) ? body.emisiones : null,
           errorCodigo: typeof body.errorCodigo === 'string' ? body.errorCodigo : null,
           errorMensaje: typeof body.errorMensaje === 'string' ? body.errorMensaje : null,
+          // v2.83: cada llamada al Service Layer (payload y respuesta) para auditar.
+          traza: limpiarTraza(body.traza),
         })
         return json(200, r ?? { ok: true })
       }

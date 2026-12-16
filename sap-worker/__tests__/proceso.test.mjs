@@ -104,21 +104,41 @@ describe('procesar un recibo', () => {
 })
 
 describe('sesión del Service Layer', () => {
-  // Se reemplaza `crudo` (la llamada HTTP) para simular a SAP.
+  // Se reemplaza la llamada HTTP (crudoSinTraza) para simular a SAP; cookies y
+  // traza las sigue manejando el cliente real.
   class SlFalso extends ServiceLayer {
-    constructor(respuestas) { super({ url: 'https://sap:50000/b1s/v2', companyDB: 'SI_INELPA', usuario: 'pwa', clave: 'x' }); this.r = respuestas; this.llamadas = [] }
-    async crudo(metodo, ruta) {
+    constructor(respuestas) { super({ url: 'https://c1164u.sl.seidor.cloud:2053/b1s/v2', companyDB: 'SI_INELPA', usuario: 'pwa', clave: 'clave-secreta' }); this.r = respuestas; this.llamadas = []; this.headers = [] }
+    async crudoSinTraza(metodo, ruta) {
       this.llamadas.push(`${metodo} ${ruta}`)
+      this.headers.push(this.cookies)
       return this.r.shift()
     }
   }
   const login = { status: 200, data: { SessionTimeout: 30 }, setCookie: ['B1SESSION=abc; path=/b1s/v2; Secure', 'ROUTEID=.node1; path=/b1s', 'OTRA=1'] }
 
-  it('inicia sesión la primera vez y guarda solo las cookies de SAP', async () => {
+  it('v2.83: inicia sesión y manda TODAS las cookies del servidor (SAP + balanceador) en los pedidos siguientes', async () => {
     const sl = new SlFalso([login, { status: 200, data: { value: [] } }])
     await sl.pedir('GET', '/ProductionOrders?$top=1')
     expect(sl.llamadas).toEqual(['POST /Login', 'GET /ProductionOrders?$top=1'])
-    expect(sl.cookies).toBe('B1SESSION=abc; ROUTEID=.node1')
+    expect(sl.headers[1]).toBe('B1SESSION=abc; ROUTEID=.node1; OTRA=1')
+  })
+
+  it('v2.83: si el balanceador cambia ROUTEID en una respuesta, el pedido siguiente usa el nuevo', async () => {
+    const sl = new SlFalso([login, { status: 200, data: {}, setCookie: ['ROUTEID=.node2; path=/b1s'] }, { status: 201, data: { DocNum: 1 } }])
+    await sl.pedir('GET', '/ProductionOrders(1)')
+    await sl.pedir('POST', '/InventoryGenEntries', {})
+    expect(sl.headers[2]).toBe('B1SESSION=abc; ROUTEID=.node2; OTRA=1')
+  })
+
+  it('v2.83: la traza guarda payload y respuesta de cada llamada, nunca el /Login', async () => {
+    const sl = new SlFalso([login, { status: 201, data: { DocEntry: 55, DocNum: 9 } }])
+    await sl.pedir('POST', '/InventoryGenEntries', { DocumentLines: [{ BaseType: 202, BaseEntry: 612 }] })
+    const t = sl.tomarTraza()
+    expect(t).toHaveLength(1)
+    expect(t[0]).toMatchObject({ metodo: 'POST', ruta: '/InventoryGenEntries', status: 201, respuesta: { DocEntry: 55, DocNum: 9 } })
+    expect(t[0].payload.DocumentLines[0].BaseEntry).toBe(612)
+    expect(JSON.stringify(t)).not.toContain('clave-secreta')
+    expect(sl.tomarTraza()).toEqual([])
   })
 
   it('si la sesión venció, vuelve a iniciar sesión y repite UNA vez', async () => {

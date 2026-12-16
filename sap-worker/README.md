@@ -13,7 +13,7 @@ laboratorio: aprueba ────┴─> Supabase: cola sap_movimientos
                                  SAP B1
 ```
 
-**Por qué una PC y no la nube:** el Service Layer (`sapha-inelpa:50000`) solo se alcanza desde la red de SAP. Ni las tablets ni Supabase llegan. Además, la clave del usuario de SAP no puede estar en la PWA (todo lo que está en el navegador se puede leer). Queda solo en el `config.json` de esta PC.
+**Por qué una PC y no la nube:** el Service Layer (`https://c1164u.sl.seidor.cloud:2053/b1s/v2`) solo acepta conexiones desde IP públicas habilitadas por ALAMO / Seidor. Las tablets y Supabase no tienen una IP fija que se pueda habilitar. Además, la clave del usuario de SAP no puede estar en la PWA (todo lo que está en el navegador se puede leer). Queda solo en el `config.json` de esta PC.
 
 ## Qué hace, y cuándo
 
@@ -37,13 +37,16 @@ Por cada recibo:
 
 ## Instalación (una sola vez)
 
-Requisitos: una PC de INELPA **siempre encendida**, con **Node.js 20 o más nuevo** (`node --version`) y acceso a `sapha-inelpa:50000`.
+Requisitos: una PC de INELPA **siempre encendida**, con **Node.js 20 o más nuevo** (`node --version`), salida a internet y su **IP pública habilitada** en el Service Layer.
 
 1. **Comprobar que la PC llega a SAP** (PowerShell):
    ```powershell
-   Test-NetConnection sapha-inelpa -Port 50000
+   curl.exe -s ifconfig.me
+   curl.exe -s -o NUL -w "%{http_code}" -X POST -H "Content-Type: application/json" -d "{}" https://c1164u.sl.seidor.cloud:2053/b1s/v2/Login
    ```
-   Tiene que decir `TcpTestSucceeded : True`. Si dice `False`: falta VPN, DNS (el nombre `sapha-inelpa` tiene que resolverse) o permiso de firewall.
+   El primero muestra la IP pública de la PC (es la que hay que pedirle a ALAMO / Seidor que habiliten).
+   El segundo tiene que devolver **400 o 401** (SAP responde: falta usuario y clave). Si devuelve **403**, la IP todavía no está habilitada. Si no devuelve nada, no hay salida a internet o un firewall la corta.
+   Ojo: si el proveedor de internet cambia la IP pública (IP dinámica), deja de andar; conviene una IP fija.
 
 2. **Copiar la carpeta `sap-worker`** a la PC (por ejemplo `C:\inelpa\sap-worker`). No necesita `npm install`: usa solo Node.
 
@@ -54,9 +57,9 @@ Requisitos: una PC de INELPA **siempre encendida**, con **Node.js 20 o más nuev
 
    **`config.json` no se sube nunca al repositorio** (está en `.gitignore`). Conviene que solo el usuario que corre el worker pueda leerlo.
 
-4. **Certificado.** El Service Layer suele tener un certificado propio. Si la prueba del paso 5 dice *self signed* o *unable to verify*:
+4. **Certificado.** Publicado por `seidor.cloud` el certificado es público y no hace falta configurar nada (`tlsInseguro: false`, `caCertificado` vacío). Solo si la prueba del paso 5 dice *self signed* o *unable to verify*:
    - Lo correcto: pedir a ALAMO el certificado (`.pem`) y poner su ruta en `caCertificado`.
-   - Para probar dentro de la red de SAP: `"tlsInseguro": true`.
+   - Nunca dejar `"tlsInseguro": true` en producción.
 
 5. **Probar la conexión** (no manda nada a SAP):
    ```powershell

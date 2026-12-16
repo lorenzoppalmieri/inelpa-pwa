@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
 import { supabase } from '../../lib/supabaseClient'
@@ -8,7 +8,7 @@ import { esSuperAdmin } from '../../auth/roles'
 import { fechaCorta, hhmm } from '../../lib/time'
 
 // ============================================================
-// v2.73 — ENVÍOS A SAP (Planificación)
+// v2.73 — ENVÍOS A SAP (Planificación) · v2.83: latido del worker y detalle de cada envío
 //
 // Lo que la PWA le manda a SAP: un recibo de producción por cada tarea de
 // semielaborado finalizada y por cada transformador aprobado en laboratorio
@@ -51,6 +51,36 @@ const ESTADO: Record<MovimientoSap['estado'], { txt: string; clase: string }> = 
   descartado: { txt: 'Descartado', clase: 'prep-chip' },
 }
 const CON_PROBLEMA = new Set(['error', 'bloqueado', 'incierto'])
+
+// v2.83: cada llamada al Service Layer de un movimiento (docs/supabase_sap_intentos_v2.83.sql).
+interface IntentoSap {
+  id: number
+  intento: number | null
+  worker: string | null
+  metodo: string
+  ruta: string
+  payload: unknown
+  http_status: number | null
+  respuesta: unknown
+  ms: number | null
+  creado_en: string
+}
+interface LatidoWorker { worker: string; ultimo_contacto: string }
+
+/** El worker pide trabajo cada 30 s: más de 3 minutos sin contacto = no está corriendo. */
+const WORKER_CAIDO_MS = 3 * 60 * 1000
+
+function haceCuanto(iso: string): string {
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000))
+  if (s < 90) return `hace ${s} s`
+  const m = Math.round(s / 60)
+  if (m < 90) return `hace ${m} min`
+  const h = Math.round(m / 60)
+  if (h < 48) return `hace ${h} h`
+  return `el ${fechaCorta(iso)} ${hhmm(iso)}`
+}
+
+const json = (x: unknown) => (x == null ? '—' : JSON.stringify(x, null, 2))
 type Filtro = 'problema' | 'cola' | 'ok' | 'todos'
 
 export default function EnviosSap() {
@@ -64,6 +94,10 @@ export default function EnviosSap() {
   const [filtro, setFiltro] = useState<Filtro>('problema')
   const [ocupado, setOcupado] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
+  // v2.83: latido del worker y detalle de intentos por movimiento.
+  const [latidos, setLatidos] = useState<LatidoWorker[] | null | 'sin-tabla'>(null)
+  const [abierto, setAbierto] = useState<string | null>(null)
+  const [intentos, setIntentos] = useState<Record<string, IntentoSap[] | string>>({})
 
   const cargar = useCallback(async () => {
     if (!supabase) { setError('Sin conexión a Supabase configurada.'); return }
@@ -81,7 +115,26 @@ export default function EnviosSap() {
     } catch (e) {
       setError(`No se pudo leer la cola: ${e instanceof Error ? e.message : String(e)}`)
     }
+    // Latido: si la tabla todavía no existe (falta el SQL v2.83) no se rompe nada.
+    const { data: lat, error: eLat } = await sb.from('sap_worker_estado').select('worker, ultimo_contacto').order('ultimo_contacto', { ascending: false })
+    setLatidos(eLat ? 'sin-tabla' : ((lat ?? []) as LatidoWorker[]))
   }, [])
+
+  async function verIntentos(m: MovimientoSap) {
+    if (abierto === m.id) { setAbierto(null); return }
+    setAbierto(m.id)
+    if (!supabase) return
+    setIntentos((x) => ({ ...x, [m.id]: 'Cargando…' }))
+    const { data, error: e } = await supabase.from('sap_mov_intentos')
+      .select('id, intento, worker, metodo, ruta, payload, http_status, respuesta, ms, creado_en')
+      .eq('movimiento_id', m.id).order('id', { ascending: true }).limit(200)
+    setIntentos((x) => ({
+      ...x,
+      [m.id]: e ? `No se pudo leer el detalle (${e.message}). ¿Se corrió el SQL v2.83?`
+        : (data ?? []).length === 0 ? (m.intentos === 0 ? 'Todavía no se intentó mandar: el worker no lo tomó.' : 'Sin detalle registrado (intentos anteriores a la v2.83).')
+          : (data as IntentoSap[]),
+    }))
+  }
 
   // Al abrir y cada 30 segundos mientras la pantalla está abierta.
   useEffect(() => {
@@ -119,8 +172,28 @@ export default function EnviosSap() {
     void cargar()
   }
 
+  // v2.83: ¿el worker está vivo? Sin worker, todo queda en cola y nada llega a SAP.
+  const ultimo = Array.isArray(latidos) && latidos.length > 0 ? latidos[0] : null
+  const workerCaido = Array.isArray(latidos) && (!ultimo || Date.now() - new Date(ultimo.ultimo_contacto).getTime() > WORKER_CAIDO_MS)
+  const enCola = n((m) => m.estado === 'pendiente' || m.estado === 'enviando')
+
   return (
     <div>
+      {workerCaido && (
+        <div className="nota" style={{ background: '#fef2f2', borderLeft: '4px solid #dc2626', padding: '8px 12px', borderRadius: '0 6px 6px 0', marginBottom: 12, color: '#000' }}>
+          <strong>⚠ El enviador a SAP (worker) no está conectado</strong>
+          {ultimo ? ` · último contacto ${haceCuanto(ultimo.ultimo_contacto)} (${ultimo.worker})` : ' · nunca se conectó'}.
+          {' '}Las tareas finalizadas se guardan en la cola{enCola > 0 ? ` (${enCola} esperando)` : ''}, pero no llegan a SAP hasta que el worker vuelva a correr en la PC de INELPA (ver sap-worker/README.md).
+        </div>
+      )}
+      {Array.isArray(latidos) && !workerCaido && ultimo && (
+        <div className="meta" style={{ marginBottom: 10, color: 'var(--estado-fin)' }}>
+          ● Enviador a SAP conectado ({ultimo.worker}, {haceCuanto(ultimo.ultimo_contacto)}).
+        </div>
+      )}
+      {latidos === 'sin-tabla' && (
+        <div className="meta" style={{ marginBottom: 10 }}>Para ver si el enviador a SAP está conectado, falta correr el SQL v2.83.</div>
+      )}
       <div className="logi-kpis">
         <div className={'logi-kpi' + (n((m) => CON_PROBLEMA.has(m.estado)) > 0 ? ' prio-alta' : '')}>
           <div className="n">{n((m) => CON_PROBLEMA.has(m.estado))}</div><div className="l">Con problema</div>
@@ -139,7 +212,7 @@ export default function EnviosSap() {
         <button className="btn" onClick={() => void cargar()}>↻ Actualizar</button>
       </div>
       <div className="meta" style={{ marginBottom: 10 }}>
-        Un recibo por cada tarea de semielaborado finalizada (OK en calidad) y por cada transformador aprobado en laboratorio. Los manda a SAP el worker instalado en la PC de INELPA.
+        Un recibo por cada tarea de semielaborado finalizada (OK en calidad) y por cada transformador aprobado en laboratorio. La PWA no le habla a SAP directo: los manda el worker instalado en la PC de INELPA. Con «▾ Envío» se ve lo que se mandó y lo que respondió SAP.
       </div>
       {error && <div className="error-msg" style={{ textAlign: 'left', marginBottom: 10 }}>{error}</div>}
       {msg && <div className="meta" style={{ marginBottom: 10, color: 'var(--estado-fin)' }}>{msg}</div>}
@@ -155,8 +228,10 @@ export default function EnviosSap() {
             <tbody>
               {lista.map((m) => {
                 const e = ESTADO[m.estado]
+                const det = intentos[m.id]
                 return (
-                  <tr key={m.id}>
+                  <Fragment key={m.id}>
+                  <tr>
                     <td>{fechaCorta(m.creado_en)} {hhmm(m.creado_en)}</td>
                     <td>{m.origen_tipo === 'laboratorio' ? 'Laboratorio' : 'Tarea'}</td>
                     <td>{m.doc_num ?? '—'}</td>
@@ -175,6 +250,9 @@ export default function EnviosSap() {
                       {m.error_mensaje ?? (m.confirmado_en ? `Confirmado ${fechaCorta(m.confirmado_en)} ${hhmm(m.confirmado_en)}` : '')}
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
+                      <button className="btn" onClick={() => void verIntentos(m)} title="Ver lo que se mandó a SAP y lo que respondió" style={{ marginRight: 6 }}>
+                        {abierto === m.id ? '▴' : '▾'} Envío
+                      </button>
                       {puedeOperar && CON_PROBLEMA.has(m.estado) && (
                         <button className="btn" disabled={ocupado === m.id} onClick={() => void reintentar(m)} title="Volver a mandarlo a SAP">↻ Reintentar</button>
                       )}
@@ -183,6 +261,30 @@ export default function EnviosSap() {
                       )}
                     </td>
                   </tr>
+                  {abierto === m.id && (
+                    <tr>
+                      <td colSpan={10} style={{ whiteSpace: 'normal', background: 'var(--superficie-2, rgba(0,0,0,.15))' }}>
+                        {typeof det === 'string' || det === undefined ? <div className="meta">{det ?? 'Cargando…'}</div> : (
+                          det.map((i) => (
+                            <details key={i.id} style={{ marginBottom: 6 }} open={i.metodo === 'POST'}>
+                              <summary>
+                                <strong>{i.metodo} {i.ruta}</strong>
+                                {' → '}
+                                <span style={{ color: i.http_status && i.http_status < 300 ? 'var(--estado-fin)' : 'var(--estado-parada, #dc2626)' }}>
+                                  HTTP {i.http_status ?? '—'}
+                                </span>
+                                <span className="meta"> · intento {i.intento ?? '?'} · {fechaCorta(i.creado_en)} {hhmm(i.creado_en)}{i.ms != null ? ` · ${i.ms} ms` : ''}{i.worker ? ` · ${i.worker}` : ''}</span>
+                              </summary>
+                              {i.payload != null && (<><div className="meta">Enviado a SAP:</div><pre style={{ whiteSpace: 'pre-wrap', fontSize: '.75rem', margin: '2px 0 6px' }}>{json(i.payload)}</pre></>)}
+                              <div className="meta">Respuesta de SAP:</div>
+                              <pre style={{ whiteSpace: 'pre-wrap', fontSize: '.75rem', margin: '2px 0', maxHeight: 260, overflow: 'auto' }}>{json(i.respuesta)}</pre>
+                            </details>
+                          ))
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 )
               })}
             </tbody>
