@@ -4,14 +4,17 @@ import { db } from '../db/dexie'
 import { useAuth } from '../auth/AuthContext'
 import { esSuperAdmin } from '../auth/roles'
 import { guardarControlCalidad } from '../sync/syncEngine'
-import { sectorById, type SectorId, type TareaLaboratorio } from '../types'
+import { SECTORES, sectorById, type SectorId, type Tarea, type TareaLaboratorio } from '../types'
+import { descripcionSemiTarea } from '../data/catalogo'
 import { fechaCorta, hhmm } from '../lib/time'
 import { PERIODOS_HISTORIAL, rangoReporte, enRango, type PeriodoReporte } from '../lib/periodoReporte'
 import ChecklistCalidad, { type ResultadoChecklist } from './ChecklistCalidad'
 import { FORMULARIOS_CALIDAD, formularioPorId, itemsDe, type FormularioId } from './formularios'
 import {
-  ETAPA_FINAL_LABEL, formularioFinal, idControlFinal, porValidar, type ControlCalidad,
+  ETAPA_FINAL_LABEL, formularioFinal, idControlFinal, idControlTarea, porValidar, type ControlCalidad,
 } from './controles'
+import ModalRetrabajo from './ModalRetrabajo'
+import { motivoDesdeNoItems, SECTORES_CON_RETRABAJO } from './retrabajo'
 
 // ============================================================
 // v2.80 — CALIDAD (encargados y planificación).
@@ -21,6 +24,11 @@ import {
 //  · Control final: la hoja 2 de Montaje, por trafo. Columna del Encargado de
 //    Montaje (la de Producto Terminado se hace desde la ficha de Despacho).
 //  · Registro: todas las planillas completadas, con búsqueda y detalle.
+//  · Piezas terminadas (v2.82): cualquier semielaborado terminado, propio o
+//    recibido de otra área, para mandarlo a retrabajo si viene con problemas.
+//  · "Retrabajo" (v2.82): además de firmar, el encargado puede mandar la pieza
+//    a corregir. Crea una tarea de reparación para quien la fabricó y abre el
+//    retrabajo en SGO (ver calidad/retrabajo.ts).
 //
 // Un encargado ve lo de SUS sectores; planificación y super admin, todo.
 // ============================================================
@@ -29,7 +37,8 @@ import {
  *  no aparecen como pendientes (no tendría sentido controlarlos ahora). */
 export const INICIO_CONTROL_FINAL = '2026-12-15'
 
-type Sub = 'validar' | 'final' | 'registro'
+type Sub = 'validar' | 'final' | 'registro' | 'piezas'
+type PeriodoPiezas = '7d' | 'mes_actual' | 'mes_anterior'
 
 const chipResultado = (c: ControlCalidad) => (
   <span className="estado-chip" style={{ background: c.resultado === 'ok' ? 'var(--estado-fin)' : 'var(--rojo)', color: c.resultado === 'ok' ? '#05230f' : '#fff' }}>
@@ -66,6 +75,14 @@ export default function CalidadView() {
   const [buscar, setBuscar] = useState('')
   const [filtroForm, setFiltroForm] = useState<'todos' | FormularioId>('todos')
   const [msg, setMsg] = useState('')
+  // v2.82: retrabajo en curso (pieza de origen + planilla si la hay).
+  const [retrabajo, setRetrabajo] = useState<{ origen: Tarea; control?: ControlCalidad; motivo: string } | null>(null)
+  const [sectorPiezas, setSectorPiezas] = useState<'mios' | SectorId>('mios')
+  const [periodoPiezas, setPeriodoPiezas] = useState<PeriodoPiezas>('7d')
+  const [buscarPiezas, setBuscarPiezas] = useState('')
+  const tareas = useLiveQuery(() => db.tareas.toArray(), []) ?? []
+  const usuarios = useLiveQuery(() => db.usuarios.toArray(), []) ?? []
+  const eventosSgo = useLiveQuery(() => db.eventosSGO.toArray(), []) ?? []
 
   // Líneas de montaje del encargado (para el control final).
   const lineasMontaje = useMemo(() => {
@@ -108,6 +125,33 @@ export default function CalidadView() {
       .sort((a, b) => ((b.completadoEn ?? '') < (a.completadoEn ?? '') ? -1 : 1))
   }, [controles, periodo, buscar, filtroForm, usuario])
 
+  // v2.82 — piezas terminadas (fabricación) para mandar a retrabajo.
+  const nombreUsuario = useMemo(() => new Map(usuarios.map((u) => [u.id, u.nombre])), [usuarios])
+  const tareaPorId = useMemo(() => new Map(tareas.map((t) => [t.id, t])), [tareas])
+  const conExpediente = useMemo(() => new Set(eventosSgo.filter((e) => e.tareaId && e.retrabajo).map((e) => e.tareaId!)), [eventosSgo])
+  const piezas = useMemo(() => {
+    const hoy = new Date()
+    const desde = periodoPiezas === '7d'
+      ? new Date(hoy.getTime() - 7 * 86400000)
+      : periodoPiezas === 'mes_actual' ? new Date(hoy.getFullYear(), hoy.getMonth(), 1) : new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)
+    const hasta = periodoPiezas === 'mes_anterior' ? new Date(hoy.getFullYear(), hoy.getMonth(), 1) : new Date(hoy.getTime() + 86400000)
+    const q = buscarPiezas.trim().toLowerCase()
+    return tareas
+      .filter((t) => t.estado === 'finalizada' && t.tipo !== 'reparacion' && !!t.finReal)
+      .filter((t) => SECTORES_CON_RETRABAJO.includes(t.sectorId))
+      .filter((t) => (sectorPiezas === 'mios' ? (todos || misSectores.has(t.sectorId)) : t.sectorId === sectorPiezas))
+      .filter((t) => t.finReal! >= desde.toISOString() && t.finReal! < hasta.toISOString())
+      .filter((t) => !q || `${t.modelo} ${t.nroTransformador ?? ''} ${t.componenteCodigo ?? ''} ${t.datosBobinado?.codigoBobina ?? ''} ${nombreUsuario.get(t.operarioId ?? '') ?? ''}`.toLowerCase().includes(q))
+      .sort((a, b) => (a.finReal! < b.finReal! ? 1 : -1))
+      .slice(0, 200)
+  }, [tareas, sectorPiezas, periodoPiezas, buscarPiezas, usuario, nombreUsuario])
+
+  function pedirRetrabajoDeControl(c: ControlCalidad) {
+    const origen = c.tareaId ? tareaPorId.get(c.tareaId) : undefined
+    if (!origen) { setMsg('No encuentro la tarea de esta planilla en este equipo; buscala en "Piezas terminadas".'); return }
+    setRetrabajo({ origen, control: c, motivo: motivoDesdeNoItems(listaNo(c)) })
+  }
+
   async function validar(c: ControlCalidad) {
     if (!validando || validando.id !== c.id) return
     const ahora = new Date().toISOString()
@@ -142,6 +186,7 @@ export default function CalidadView() {
         <button className={'tab' + (sub === 'validar' ? ' active' : '')} onClick={() => setSub('validar')}>Por validar ({pendientesValidar.length})</button>
         <button className={'tab' + (sub === 'final' ? ' active' : '')} onClick={() => setSub('final')}>Control final ({nFinalPend})</button>
         <button className={'tab' + (sub === 'registro' ? ' active' : '')} onClick={() => setSub('registro')}>Registro</button>
+        <button className={'tab' + (sub === 'piezas' ? ' active' : '')} onClick={() => setSub('piezas')}>Piezas terminadas</button>
       </div>
       {msg && <div className="card" style={{ borderLeft: '4px solid var(--azul-claro)' }}><div className="meta" style={{ fontWeight: 700 }}>{msg}</div></div>}
 
@@ -179,6 +224,7 @@ export default function CalidadView() {
               ) : (
                 <div className="row-actions">
                   <button className="btn" onClick={() => setViendo(c)}>Ver planilla</button>
+                  <button className="btn btn-naranja" style={{ fontWeight: 800 }} onClick={() => pedirRetrabajoDeControl(c)}>🔧 Retrabajo</button>
                   <button className="btn btn-verde" style={{ flex: 1, fontWeight: 800 }} onClick={() => setValidando({ id: c.id, obs: '' })}>✓ Validar y firmar</button>
                 </div>
               )}
@@ -252,10 +298,86 @@ export default function CalidadView() {
                   </div>
                   {chipResultado(c)}
                 </div>
-                <div className="row-actions"><button className="btn" onClick={() => setViendo(c)}>Ver planilla</button></div>
+                {c.retrabajoEn && (
+                  <div className="meta" style={{ color: 'var(--naranja)', fontWeight: 700 }}>
+                    🔧 Enviada a retrabajo por {c.retrabajoPor} · {fechaHora(c.retrabajoEn)}{c.retrabajoMotivo ? ` · ${c.retrabajoMotivo}` : ''}
+                  </div>
+                )}
+                <div className="row-actions">
+                  <button className="btn" onClick={() => setViendo(c)}>Ver planilla</button>
+                  {!c.retrabajoEn && c.tareaId && !c.etapa && (
+                    <button className="btn btn-naranja" style={{ fontWeight: 800 }} onClick={() => pedirRetrabajoDeControl(c)}>🔧 Retrabajo</button>
+                  )}
+                </div>
               </div>
             ))}
         </>
+      )}
+
+      {/* ---------- PIEZAS TERMINADAS (v2.82) ---------- */}
+      {sub === 'piezas' && (
+        <>
+          <div className="meta" style={{ marginBottom: 8 }}>
+            Semielaborados terminados. Si una pieza tuya o una que recibiste de otra área viene con problemas,
+            mandala a retrabajo: le llega a quien la fabricó y queda registrado en SGO.
+          </div>
+          <div className="filtros">
+            <input className="input" value={buscarPiezas} onChange={(e) => setBuscarPiezas(e.target.value)}
+              placeholder="Buscar por modelo, N°, código de bobina o colaborador…" style={{ flex: 1, minWidth: 220 }} />
+            <select className="select" value={sectorPiezas} onChange={(e) => setSectorPiezas(e.target.value as 'mios' | SectorId)}>
+              <option value="mios">{todos ? 'Todos los sectores' : 'Mis sectores'}</option>
+              {SECTORES.filter((x) => SECTORES_CON_RETRABAJO.includes(x.id)).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+            </select>
+            <select className="select" value={periodoPiezas} onChange={(e) => setPeriodoPiezas(e.target.value as PeriodoPiezas)}>
+              <option value="7d">Últimos 7 días</option>
+              <option value="mes_actual">Este mes</option>
+              <option value="mes_anterior">Mes anterior</option>
+            </select>
+          </div>
+          {piezas.length === 0
+            ? <div className="empty">No hay piezas terminadas con estos filtros.</div>
+            : piezas.map((t) => {
+              const ctrl = porId.get(idControlTarea(t.id))
+              const semi = descripcionSemiTarea(t)
+              return (
+                <div className="card" key={t.id}>
+                  <div className="card-header">
+                    <div>
+                      <h3>{semi ?? t.modelo}{semi && semi !== t.modelo ? <span className="meta"> · {t.modelo}</span> : null}</h3>
+                      <div className="meta">
+                        {sectorById(t.sectorId)?.nombre ?? t.sectorId}{t.nroTransformador ? ` · N° ${t.nroTransformador}` : ''}
+                        {t.datosBobinado?.codigoBobina ? ` · bobina ${t.datosBobinado.codigoBobina}` : ''}
+                        {' · '}{nombreUsuario.get(t.operarioId ?? '') ?? 'sin colaborador'} · terminó {fechaHora(t.finReal)}
+                      </div>
+                      {t.calidadOk === false && <div className="meta" style={{ color: 'var(--rojo)' }}>✗ {t.defecto ?? 'con defecto'}</div>}
+                      {/* Los eventos de SGO solo los lee planificación (RLS): el encargado no ve este aviso. */}
+                      {conExpediente.has(t.id) && <div className="meta" style={{ color: 'var(--naranja)', fontWeight: 700 }}>Tiene retrabajo abierto en SGO</div>}
+                    </div>
+                    {t.calidadOk === false
+                      ? <span className="estado-chip" style={{ background: 'var(--rojo)', color: '#fff' }}>Con defecto</span>
+                      : <span className="estado-chip" style={{ background: 'var(--estado-fin)', color: '#05230f' }}>OK</span>}
+                  </div>
+                  <div className="row-actions">
+                    {ctrl && <button className="btn" onClick={() => setViendo(ctrl)}>Ver planilla</button>}
+                    <button className="btn btn-naranja" style={{ fontWeight: 800 }}
+                      onClick={() => setRetrabajo({ origen: t, control: ctrl && !ctrl.retrabajoEn ? ctrl : undefined, motivo: ctrl ? motivoDesdeNoItems(listaNo(ctrl)) : (t.defecto ?? '') })}>
+                      🔧 Retrabajo
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+        </>
+      )}
+
+      {retrabajo && (
+        <ModalRetrabajo
+          origen={retrabajo.origen}
+          control={retrabajo.control}
+          motivoInicial={retrabajo.motivo}
+          onCerrar={() => setRetrabajo(null)}
+          onHecho={(m) => { setRetrabajo(null); setMsg(m) }}
+        />
       )}
 
       {viendo && (
