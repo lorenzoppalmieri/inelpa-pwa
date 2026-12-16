@@ -49,6 +49,11 @@ export interface ControlCalidad {
   validadoPor?: string
   validadoEn?: string
   obsEncargado?: string
+  // v2.82: el encargado mandó la pieza a retrabajo (en vez de firmarla).
+  retrabajoTareaId?: string
+  retrabajoPor?: string
+  retrabajoEn?: string
+  retrabajoMotivo?: string
   actualizado: string
 }
 
@@ -180,9 +185,9 @@ export function respuestasFinales(
   return out
 }
 
-/** ¿Le falta la firma del encargado? */
+/** ¿Le falta la firma del encargado? Mandarla a retrabajo también la resuelve. */
 export function porValidar(c: ControlCalidad): boolean {
-  return !!formularioPorId(c.formulario)?.requiereValidacion && !c.validadoEn
+  return !!formularioPorId(c.formulario)?.requiereValidacion && !c.validadoEn && !c.retrabajoEn
 }
 
 // ------------------------------------------------------------
@@ -212,6 +217,11 @@ export interface ControlCalidadRow {
   validado_por: string | null
   validado_en: string | null
   obs_encargado: string | null
+  // v2.82 — opcionales: si el SQL v2.82 no se corrió, no se mandan (ver toRow).
+  retrabajo_tarea_id?: string | null
+  retrabajo_por?: string | null
+  retrabajo_en?: string | null
+  retrabajo_motivo?: string | null
   actualizado_en: string | null
 }
 
@@ -241,6 +251,10 @@ export function controlCalidadFromRow(r: ControlCalidadRow): ControlCalidad {
     validadoPor: u(r.validado_por),
     validadoEn: u(r.validado_en),
     obsEncargado: u(r.obs_encargado),
+    retrabajoTareaId: u(r.retrabajo_tarea_id),
+    retrabajoPor: u(r.retrabajo_por),
+    retrabajoEn: u(r.retrabajo_en),
+    retrabajoMotivo: u(r.retrabajo_motivo),
     actualizado: r.actualizado_en ?? new Date().toISOString(),
   }
 }
@@ -269,6 +283,14 @@ export function controlCalidadToRow(c: ControlCalidad): ControlCalidadRow {
     validado_por: c.validadoPor ?? null,
     validado_en: c.validadoEn ?? null,
     obs_encargado: c.obsEncargado ?? null,
+    // Las columnas de retrabajo (SQL v2.82) se mandan solo si hay retrabajo:
+    // así un control común se sigue guardando aunque esa base no tenga el SQL.
+    ...(c.retrabajoEn ? {
+      retrabajo_tarea_id: c.retrabajoTareaId ?? null,
+      retrabajo_por: c.retrabajoPor ?? null,
+      retrabajo_en: c.retrabajoEn,
+      retrabajo_motivo: c.retrabajoMotivo ?? null,
+    } : {}),
     actualizado_en: c.actualizado,
   }
 }
