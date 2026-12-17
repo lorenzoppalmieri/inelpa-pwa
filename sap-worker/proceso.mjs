@@ -7,7 +7,7 @@
 // ============================================================
 import {
   armarEmision, armarRecibo, clasificarError, comentarioEmision, comentarioRecibo, errorSap,
-  explicarError, filtroComentario, planEmisiones,
+  estadoOfEnPalabras, explicarError, filtroComentario, mensajeClaro, planEmisiones,
 } from './logica.mjs'
 
 /** Busca un documento por su comentario. Devuelve {DocEntry, DocNum} o null. Tira si no pudo consultar. */
@@ -20,13 +20,14 @@ export async function buscarPorComentario(sl, recurso, comentario) {
 /** SAP B1 marca los sí/no como 'tYES' / 'tNO' (Service Layer). */
 const esSi = (v) => v === true || /^(tyes|y|yes)$/i.test(String(v ?? ''))
 
-function fallo(r, contexto, emisiones) {
+/** ctx: { etapa: 'leer_of' | 'emision' | 'recibo', mov, of?, emision? } (ver mensajeClaro). */
+function fallo(r, ctx, emisiones) {
   const tipo = clasificarError(r.status, r.data)
   const { codigo } = errorSap(r.data)
   return {
     resultado: tipo === 'negocio' ? 'error' : 'reintentar',
     errorCodigo: codigo ?? (r.status ? `HTTP ${r.status}` : 'SIN_RED'),
-    errorMensaje: explicarError(r.status, r.data, contexto),
+    errorMensaje: mensajeClaro(r, ctx),
     emisiones,
   }
 }
@@ -39,7 +40,7 @@ export async function procesar(sl, mov, log) {
   const verificar = Number(mov.intentos) > 1
   const incierto = (que) => ({
     resultado: 'incierto', emisiones,
-    errorMensaje: `No se pudo verificar en SAP si ${que} ya se había hecho en un intento anterior. Revisarlo en SAP; si no está, tocar Reintentar.`,
+    errorMensaje: `No se pudo comprobar en SAP si ${que} ya estaba hecho. Revisarlo en SAP; si no está, Reintentar.`,
   })
 
   if (verificar) {
@@ -54,11 +55,11 @@ export async function procesar(sl, mov, log) {
 
   // La OF en SAP: estado y líneas (para las emisiones manuales).
   const rOf = await sl.pedir('GET', `/ProductionOrders(${Number(mov.docEntry)})?$select=AbsoluteEntry,DocumentNumber,ProductionOrderStatus,ProductionOrderLines`)
-  if (rOf.status !== 200) return fallo(rOf, `Leer la OF ${mov.docNum ?? mov.docEntry}`, emisiones)
+  if (rOf.status !== 200) return fallo(rOf, { etapa: 'leer_of', mov }, emisiones)
   const estadoOf = String(rOf.data?.ProductionOrderStatus ?? '')
   if (estadoOf && !/released|liberad/i.test(estadoOf)) {
     return { resultado: 'error', errorCodigo: 'OF_NO_LIBERADA', emisiones,
-      errorMensaje: `La OF ${mov.docNum ?? mov.docEntry} no está liberada en SAP (estado: ${estadoOf}).` }
+      errorMensaje: `La OF ${mov.docNum ?? mov.docEntry} está ${estadoOfEnPalabras(estadoOf)} en SAP: no admite recibos. Descartar o liberarla en SAP.` }
   }
 
   // Caso B: componentes manuales pendientes.
@@ -91,16 +92,34 @@ export async function procesar(sl, mov, log) {
       } catch { return incierto(`la emisión de ${e.itemCode}`) }
     }
     const r = await sl.pedir('POST', '/InventoryGenExits', armarEmision(mov, e))
-    if (r.status !== 201 && r.status !== 200) return fallo(r, `Emisión de ${e.itemCode}`, emisiones)
+    if (r.status !== 201 && r.status !== 200) return fallo(r, { etapa: 'emision', mov, of: rOf.data, emision: e }, emisiones)
     emisiones.push({ itemCode: e.itemCode, lote: e.lote ?? null, cantidad: e.cantidad, docEntry: r.data?.DocEntry, docNum: r.data?.DocNum })
     log(`  emisión ${e.itemCode} x ${e.cantidad}${e.lote ? ` lote ${e.lote}` : ''}: DocNum ${r.data?.DocNum}`)
   }
 
   // Caso A (y cierre del B): el recibo.
-  const r = await sl.pedir('POST', '/InventoryGenEntries', armarRecibo(mov))
+  // 17/12: el lote / serie del producto se manda solo si SAP lo maneja para ese
+  // artículo (la tarea puede traer un lote cargado para un artículo sin lote en
+  // SAP, y SAP rechazaría el recibo). Si SAP no contesta, se manda lo que hay.
+  let movRecibo = mov
+  const rp = await sl.pedir('GET', `/Items('${encodeURIComponent(String(mov.itemCode).replace(/'/g, "''"))}')?$select=ItemCode,ManageBatchNumbers,ManageSerialNumbers`)
+  if (rp.status === 200 && rp.data && 'ManageBatchNumbers' in rp.data) {
+    const conLote = esSi(rp.data.ManageBatchNumbers)
+    const conSerie = esSi(rp.data.ManageSerialNumbers)
+    if (conLote && !mov.lote) {
+      return { resultado: 'error', errorCodigo: 'FALTA_LOTE', emisiones,
+        errorMensaje: `${mov.itemCode} lleva lote en SAP y la tarea no tiene lote. Cargarlo en la tarea y Reintentar.` }
+    }
+    if (conSerie && !mov.serie) {
+      return { resultado: 'error', errorCodigo: 'FALTA_SERIE', emisiones,
+        errorMensaje: `${mov.itemCode} lleva número de serie en SAP y no se informó. Revisar la ficha de laboratorio y Reintentar.` }
+    }
+    movRecibo = { ...mov, lote: conLote ? mov.lote : null, serie: conSerie ? mov.serie : null }
+  }
+  const r = await sl.pedir('POST', '/InventoryGenEntries', armarRecibo(movRecibo))
   if (r.status === 201 || r.status === 200) {
     return { resultado: 'ok', sapDocEntry: r.data?.DocEntry, sapDocNum: r.data?.DocNum, emisiones }
   }
-  return fallo(r, 'Recibo', emisiones)
+  return fallo(r, { etapa: 'recibo', mov, of: rOf.data }, emisiones)
 }
 

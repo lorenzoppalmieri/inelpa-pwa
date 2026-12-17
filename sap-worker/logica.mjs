@@ -87,7 +87,7 @@ export function planEmisiones(mov, of) {
     if (!(cantidad > 0)) continue
     const lote = lotes.get(l.ItemNo)
     if (conLote.has(l.ItemNo) && !lote) { faltanLote.push(l.ItemNo); continue }
-    emisiones.push({ itemCode: l.ItemNo, baseLine: l.LineNumber, cantidad, almacen: l.Warehouse, lote: lote ?? undefined })
+    emisiones.push({ itemCode: l.ItemNo, nombre: l.ItemName ?? undefined, baseLine: l.LineNumber, cantidad, almacen: l.Warehouse, lote: lote ?? undefined })
   }
   return { emisiones, faltanLote }
 }
@@ -144,4 +144,87 @@ export function explicarError(status, data, contexto = '') {
   else if (/period|período|posting/i.test(base)) pista = ' · El período contable puede estar cerrado.'
   else if (/NONE-SSO|DB Credentials|user name or password|usuario o contrase/i.test(base)) pista = ' · SAP no aceptó el inicio de sesión: revisar usuario, clave y CompanyDB (sapCompanyDB) en config.json. Ojo: varios intentos fallidos pueden bloquear al usuario.'
   return `${contexto ? contexto + ': ' : ''}${base}${pista}`.slice(0, 1000)
+}
+
+
+// ============================================================
+// MENSAJES EN ESPAÑOL (17/12/2026)
+// Lo que ve Planificación en "Envíos a SAP": corto, en español y con el dato
+// concreto (qué material, en qué almacén, cuánto). El texto original de SAP
+// queda igual en el detalle "▾ Envío" (sap_mov_intentos).
+// ============================================================
+const fmt = (n) => Number(n).toLocaleString('es-AR', { maximumFractionDigits: 3 })
+const conNombre = (codigo, nombre) => (nombre ? `${codigo} (${String(nombre).trim().slice(0, 50)})` : codigo)
+
+const ESTADO_OF = {
+  boposclosed: 'cerrada', boposcancelled: 'cancelada', boposplanned: 'planificada (sin liberar)', boposreleased: 'liberada',
+}
+/** Estado de la OF de SAP en palabras. */
+export const estadoOfEnPalabras = (e) => ESTADO_OF[String(e ?? '').toLowerCase()] ?? String(e ?? 'desconocido')
+
+/**
+ * Línea de la OF que nombra SAP en "Production Order no: 774 Line: 1".
+ * SAP cuenta desde 1; en el Service Layer LineNumber empieza en 0.
+ */
+export function lineaDeOf(of, n) {
+  const lineas = Array.isArray(of?.ProductionOrderLines) ? of.ProductionOrderLines : []
+  if (!(n >= 1)) return null
+  return lineas.find((l) => Number(l.VisualOrder) === n - 1)
+    ?? lineas.find((l) => Number(l.LineNumber) === n - 1)
+    ?? lineas[n - 1] ?? null
+}
+
+/**
+ * Mensaje para la planificadora a partir de una respuesta fallida de SAP.
+ * @param r   { status, data }
+ * @param ctx { etapa: 'leer_of' | 'emision' | 'recibo', mov, of?, emision? }
+ */
+export function mensajeClaro(r, ctx = {}) {
+  const { status, data } = r ?? {}
+  const { codigo, mensaje } = errorSap(data)
+  const txt = String(mensaje ?? '')
+  const mov = ctx.mov ?? {}
+  const of = `OF ${mov.docNum ?? mov.docEntry ?? '?'}`
+
+  if (esBloqueoDeAcceso(status, data)) return 'SAP bloqueó la conexión: la IP de la PC del worker no está habilitada. Avisar a ALAMO / Seidor.'
+  if (status === 0) return 'Sin conexión con SAP. Se reintenta solo.'
+  if (status >= 500 || status === 408 || status === 429) return `SAP no respondió (HTTP ${status}). Se reintenta solo.`
+  if (/NONE-SSO|DB Credentials|user name or password/i.test(txt)) return 'SAP rechazó el usuario o la clave del worker. Revisar config.json.'
+
+  if (ctx.etapa === 'leer_of' && (codigo === '-2028' || /does not exist/i.test(txt))) {
+    return `La ${of} no existe en SAP. Descartar.`
+  }
+
+  // Recibo: SAP consume los componentes AUTOMÁTICOS y a uno le falta stock.
+  if (codigo === '-5002' || /fall below zero/i.test(txt)) {
+    const m = /Line:\s*(\d+)/i.exec(txt)
+    const l = m ? lineaDeOf(ctx.of, Number(m[1])) : null
+    if (l) {
+      const necesita = Number(l.BaseQuantity) > 0 ? Number(l.BaseQuantity) * Number(mov.cantidad ?? 1) : null
+      return `Falta stock de ${conNombre(l.ItemNo, l.ItemName)} en ${l.Warehouse ?? 'el almacén'}`
+        + `${necesita ? ` (el recibo necesita ${fmt(necesita)})` : ''}. Es de consumo automático: cargar stock en SAP y Reintentar.`
+    }
+    return 'Falta stock de un componente de consumo automático. Cargar stock en SAP y Reintentar.'
+  }
+
+  // Emisión manual sin stock.
+  if (codigo === '-10' || /negative inventory/i.test(txt)) {
+    const e = ctx.emision
+    if (e) return `Falta stock de ${conNombre(e.itemCode, e.nombre)} en ${e.almacen ?? 'el almacén'} (la emisión necesita ${fmt(e.cantidad)}). Cargar stock en SAP y Reintentar.`
+    return 'Falta stock de un componente. Cargar stock en SAP y Reintentar.'
+  }
+
+  // Lote o serie sin indicar.
+  if (codigo === '-4014' || /batch\/serial|batch number|serial number/i.test(txt)) {
+    if (ctx.emision) return `${conNombre(ctx.emision.itemCode, ctx.emision.nombre)} lleva lote en SAP. Emitirlo a mano en SAP y Reintentar.`
+    return `${mov.itemCode ?? 'El artículo'} lleva lote o serie en SAP y no se indicó. Cargarlo en la tarea y Reintentar.`
+  }
+
+  if (/period|posting date/i.test(txt)) return 'El período contable de esa fecha está cerrado en SAP. Abrirlo y Reintentar.'
+
+  const etapa = ctx.etapa === 'leer_of' ? `leer la ${of}`
+    : ctx.etapa === 'emision' ? `emitir ${ctx.emision?.itemCode ?? 'un componente'}`
+      : ctx.etapa === 'recibo' ? 'hacer el recibo' : 'enviar a SAP'
+  const original = txt && !/<html|<!doctype/i.test(txt) ? txt.replace(/\s+/g, ' ').trim().slice(0, 180) : `HTTP ${status}`
+  return `SAP no dejó ${etapa}: ${original}${codigo ? ` (código ${codigo})` : ''}.`
 }

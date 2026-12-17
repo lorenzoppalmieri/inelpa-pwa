@@ -26,7 +26,7 @@ Por cada recibo:
 1. Lee la OF en SAP (estado y líneas).
 2. **Caso B:** emite cada componente **manual** con saldo pendiente (`POST /InventoryGenExits`). Emite lo proporcional a lo que se recibe.
    - Si el componente manual **lleva lote o serie en SAP** (lo pregunta a SAP: `GET /Items`) y la PWA no tiene el lote, **no lo emite**: lo emite INELPA a mano en SAP (decisión del 17/12/2026). Queda anotado como «Emitir a mano en SAP» en la PWA y el recibo sigue igual.
-3. **Caso A** (y cierre del B): hace el recibo (`POST /InventoryGenEntries`). SAP consume solo los automáticos.
+3. **Caso A** (y cierre del B): hace el recibo (`POST /InventoryGenEntries`). SAP consume solo los automáticos **en ese momento** (sin recibo no hay consumo automático). El lote / serie del producto se manda solo si SAP lo maneja para ese artículo.
 4. Informa a Supabase el N° de documento de SAP, o el error. Planificación lo ve en **Planificación → Envíos a SAP**.
 
 **Errores:**

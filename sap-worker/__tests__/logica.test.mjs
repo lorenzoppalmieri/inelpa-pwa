@@ -141,3 +141,36 @@ describe('login rechazado por SAP', () => {
     expect(txt).toMatch(/usuario, clave y CompanyDB/)
   })
 })
+
+describe('mensajes en español con el dato concreto (17/12)', () => {
+  it('OF 774: recibo sin stock de un componente automático -> nombra el material, almacén y cantidad', async () => {
+    const { mensajeClaro } = await import('../logica.mjs')
+    const of = { ProductionOrderLines: [
+      { LineNumber: 0, ItemNo: 'AISCAR0000014', ItemName: 'Presspahn 0,5 mm', BaseQuantity: 0.51, Warehouse: 'ALM03', ProductionOrderIssueType: 'im_Backflush' },
+      { LineNumber: 1, ItemNo: 'PLACOB0000013', ItemName: 'Planchuela Cu', BaseQuantity: 11.5, Warehouse: 'ALM03', ProductionOrderIssueType: 'im_Manual' },
+    ] }
+    const r = { status: 400, data: { error: { code: '-5002', message: "Make sure that the consumed quantity of the component item would not cause the item's inventory to fall below zero  [IGE1.WhsCode][line: 1] , 'Production Order no: 774 Line: 1'  [Message 3559-7]" } } }
+    const txt = mensajeClaro(r, { etapa: 'recibo', mov: { docNum: '774', cantidad: 2 }, of })
+    expect(txt).toBe('Falta stock de AISCAR0000014 (Presspahn 0,5 mm) en ALM03 (el recibo necesita 1,02). Es de consumo automático: cargar stock en SAP y Reintentar.')
+  })
+
+  it('emisión sin stock, lote faltante, OF inexistente y login, en español', async () => {
+    const { mensajeClaro, estadoOfEnPalabras } = await import('../logica.mjs')
+    const emision = { itemCode: 'HIECHA0000002', nombre: 'Chapa negra', almacen: 'ALM03', cantidad: 0.95 }
+    expect(mensajeClaro({ status: 400, data: { error: { code: '-10', message: 'Quantity falls into negative inventory  [DocumentLines.ItemCode][line: 1]' } } }, { etapa: 'emision', mov: {}, emision }))
+      .toBe('Falta stock de HIECHA0000002 (Chapa negra) en ALM03 (la emisión necesita 0,95). Cargar stock en SAP y Reintentar.')
+    expect(mensajeClaro({ status: 400, data: { error: { code: '-4014', message: 'Cannot add row without complete selection of batch/serial numbers' } } }, { etapa: 'emision', mov: {}, emision }))
+      .toBe('HIECHA0000002 (Chapa negra) lleva lote en SAP. Emitirlo a mano en SAP y Reintentar.')
+    expect(mensajeClaro({ status: 404, data: { error: { code: '-2028', message: 'Entity with the specified value does not exist or the navigation property has no content.' } } }, { etapa: 'leer_of', mov: { docNum: '1005' } }))
+      .toBe('La OF 1005 no existe en SAP. Descartar.')
+    expect(mensajeClaro({ status: 401, data: { error: { code: '-304', message: 'Fail to NONE-SSO login from SLD.' } } }, {}))
+      .toMatch(/usuario o la clave/)
+    expect(estadoOfEnPalabras('boposClosed')).toBe('cerrada')
+  })
+
+  it('un error desconocido dice qué no pudo hacer y conserva el texto de SAP, corto', async () => {
+    const { mensajeClaro } = await import('../logica.mjs')
+    const txt = mensajeClaro({ status: 400, data: { error: { code: '-1', message: 'Something   unexpected' } } }, { etapa: 'recibo', mov: {} })
+    expect(txt).toBe('SAP no dejó hacer el recibo: Something unexpected (código -1).')
+  })
+})

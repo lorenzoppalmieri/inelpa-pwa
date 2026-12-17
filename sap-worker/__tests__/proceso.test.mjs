@@ -48,8 +48,8 @@ describe('procesar un recibo', () => {
       emisiones: [{ itemCode: 'PARDIS0000130', lote: '001', cantidad: 1, docEntry: 172, docNum: 99 }],
     })
     expect(sap.pedidos.map((p) => `${p.metodo} ${p.ruta.split('?')[0]}`))
-      .toEqual(['GET /ProductionOrders(317)', 'POST /InventoryGenExits', 'POST /InventoryGenEntries'])
-    expect(sap.pedidos[2].cuerpo.DocumentLines[0].SerialNumbers).toEqual([{ InternalSerialNumber: '999', Quantity: 1 }])
+      .toEqual(['GET /ProductionOrders(317)', 'POST /InventoryGenExits', "GET /Items('TTD13V0000070')", 'POST /InventoryGenEntries'])
+    expect(sap.pedidos[3].cuerpo.DocumentLines[0].SerialNumbers).toEqual([{ InternalSerialNumber: '999', Quantity: 1 }])
   })
 
   it('falta stock (-5002): queda en error con la explicación, y conserva la emisión ya hecha', async () => {
@@ -116,7 +116,28 @@ describe('procesar un recibo', () => {
     const sap = sapFalso()
     const r = await procesar(sap, { ...MOV, lotesComponentes: [], emisiones: [{ itemCode: 'PARDIS0000130', aMano: true }] }, nada)
     expect(r.resultado).toBe('ok')
-    expect(sap.pedidos.some((p) => p.ruta.startsWith('/Items('))).toBe(false)
+    expect(sap.pedidos.some((p) => p.ruta.startsWith("/Items('PARDIS0000130')"))).toBe(false)
+  })
+
+  it('17/12: si el producto NO lleva lote en SAP, el recibo va sin BatchNumbers aunque la tarea tenga lote', async () => {
+    const sap = sapFalso({ "GET /Items('BOBBAJ0000154')": { status: 200, data: { ItemCode: 'BOBBAJ0000154', ManageBatchNumbers: 'tNO', ManageSerialNumbers: 'tNO' } } })
+    const r = await procesar(sap, { ...MOV, itemCode: 'BOBBAJ0000154', serie: undefined, lote: 'sdfsfsd', emisiones: [{ itemCode: 'PARDIS0000130', aMano: true }] }, nada)
+    expect(r.resultado).toBe('ok')
+    const linea = sap.pedidos.find((p) => p.ruta === '/InventoryGenEntries').cuerpo.DocumentLines[0]
+    expect(linea.BatchNumbers).toBeUndefined()
+    expect(linea).toMatchObject({ BaseType: 202, BaseEntry: 317, TransactionType: 'botrntComplete' })
+  })
+
+  it('17/12: si el producto lleva lote en SAP, va con su lote; sin lote, error claro y no se manda el recibo', async () => {
+    const conLote = { "GET /Items('BOBBAJ0000154')": { status: 200, data: { ItemCode: 'BOBBAJ0000154', ManageBatchNumbers: 'tYES', ManageSerialNumbers: 'tNO' } } }
+    const base = { ...MOV, itemCode: 'BOBBAJ0000154', serie: undefined, emisiones: [{ itemCode: 'PARDIS0000130', aMano: true }] }
+    const s1 = sapFalso(conLote)
+    await procesar(s1, { ...base, lote: 'L1' }, nada)
+    expect(s1.pedidos.find((p) => p.ruta === '/InventoryGenEntries').cuerpo.DocumentLines[0].BatchNumbers).toEqual([{ BatchNumber: 'L1', Quantity: 1 }])
+    const s2 = sapFalso(conLote)
+    const r2 = await procesar(s2, { ...base, lote: null }, nada)
+    expect(r2).toMatchObject({ resultado: 'error', errorCodigo: 'FALTA_LOTE' })
+    expect(s2.pedidos.some((p) => p.ruta === '/InventoryGenEntries')).toBe(false)
   })
 
   it('OF no liberada en SAP: error claro, sin mandar nada', async () => {

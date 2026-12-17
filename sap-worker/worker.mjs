@@ -26,6 +26,9 @@ import { procesar } from './proceso.mjs'
 
 const DIR = path.dirname(fileURLToPath(import.meta.url))
 const ARGS = new Set(process.argv.slice(2))
+// Versión del código del worker: sale en la primera línea del log para saber
+// qué código está corriendo (un worker abierto desde antes sigue con el viejo).
+const VERSION_WORKER = '2.83d (17/12: mensajes en español)'
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ---------------- configuración y log ----------------
@@ -111,6 +114,7 @@ async function pasada(cfg, sl, log) {
 }
 
 async function probarConexion(cfg, sl, log) {
+  log(`Worker ${VERSION_WORKER}`)
   log('1) Supabase (Edge Function sap-movimientos)...')
   const p = await puente(cfg, { accion: 'ping' })
   if (p.status === 400) log('   OK: la función responde y el token del worker es correcto.')
@@ -161,13 +165,14 @@ async function main() {
 
   tomarCandado(log)
   if (ARGS.has('--una-vez')) {
+    log(`Worker ${VERSION_WORKER} · una pasada`)
     const n = await pasada(cfg, sl, log)
     log(`Pasada terminada: ${n} movimiento(s).`)
     await sl.logout()
     return
   }
 
-  log(`Worker iniciado en ${cfg.nombreWorker}: revisa la cola cada ${cfg.intervaloSegundos} s.`)
+  log(`Worker ${VERSION_WORKER} iniciado en ${cfg.nombreWorker}: revisa la cola cada ${cfg.intervaloSegundos} s.`)
   for (;;) {
     try {
       // Mientras haya trabajo, sigue sin esperar; si no, duerme el intervalo.
