@@ -17,6 +17,9 @@ export async function buscarPorComentario(sl, recurso, comentario) {
   return Array.isArray(r.data?.value) && r.data.value.length ? r.data.value[0] : null
 }
 
+/** SAP B1 marca los sí/no como 'tYES' / 'tNO' (Service Layer). */
+const esSi = (v) => v === true || /^(tyes|y|yes)$/i.test(String(v ?? ''))
+
 function fallo(r, contexto, emisiones) {
   const tipo = clasificarError(r.status, r.data)
   const { codigo } = errorSap(r.data)
@@ -60,11 +63,27 @@ export async function procesar(sl, mov, log) {
 
   // Caso B: componentes manuales pendientes.
   const plan = planEmisiones({ ...mov, emisiones }, rOf.data)
-  if (plan.faltanLote.length) {
-    return { resultado: 'error', errorCodigo: 'FALTA_LOTE', emisiones,
-      errorMensaje: `Componentes de emisión manual sin lote conocido: ${plan.faltanLote.join(', ')}. Emitilos a mano en SAP (o cargá el lote en la PWA) y tocá Reintentar.` }
+
+  // Componentes manuales que llevan LOTE (o serie) en SAP: los emite INELPA a mano
+  // en SAP (decisión 17/12/2026: "lo resolvemos en SAP"), porque SAP exige saber
+  // qué lote se consumió y la PWA no lo pide. El worker no los emite ni frena el
+  // recibo por ellos: los deja anotados para que se vean en la PWA.
+  // Quién lleva lote lo dice SAP (la copia de la PWA puede no tener al insumo,
+  // ej. PLACOB0000013 en la OF 774).
+  const aMano = [...plan.faltanLote]
+  for (const e of plan.emisiones.filter((x) => !x.lote)) {
+    const ri = await sl.pedir('GET', `/Items('${encodeURIComponent(String(e.itemCode).replace(/'/g, "''"))}')?$select=ItemCode,ManageBatchNumbers,ManageSerialNumbers`)
+    if (ri.status === 200 && (esSi(ri.data?.ManageBatchNumbers) || esSi(ri.data?.ManageSerialNumbers))) {
+      if (!aMano.includes(e.itemCode)) aMano.push(e.itemCode)
+    }
+    // Si no se pudo leer el artículo se sigue: SAP rechazará la emisión con su propio mensaje.
   }
-  for (const e of plan.emisiones) {
+  for (const code of aMano) {
+    if (!emisiones.some((x) => x.itemCode === code)) emisiones.push({ itemCode: code, aMano: true })
+  }
+  if (aMano.length) log(`  con lote en SAP, para emitir a mano en SAP: ${aMano.join(', ')}`)
+
+  for (const e of plan.emisiones.filter((x) => !aMano.includes(x.itemCode))) {
     if (verificar) {
       try {
         const ya = await buscarPorComentario(sl, 'InventoryGenExits', comentarioEmision(mov, e.itemCode))

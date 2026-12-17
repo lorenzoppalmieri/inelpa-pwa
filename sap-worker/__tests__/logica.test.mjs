@@ -134,3 +134,10 @@ describe('403 del proxy del Service Layer (IP no habilitada)', () => {
     expect(explicarError(502, { error: { message: '<html><body>Bad gateway</body></html>' } })).toBe('respuesta no es de SAP (HTTP 502)')
   })
 })
+
+describe('login rechazado por SAP', () => {
+  it('"Fail to NONE-SSO login from SLD" explica que revise usuario, clave y CompanyDB', () => {
+    const txt = explicarError(401, { error: { code: -304, message: 'Fail to NONE-SSO login from SLD.' } })
+    expect(txt).toMatch(/usuario, clave y CompanyDB/)
+  })
+})

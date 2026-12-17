@@ -34,7 +34,8 @@ interface MovimientoSap {
   estado: 'pendiente' | 'enviando' | 'ok' | 'error' | 'bloqueado' | 'incierto' | 'descartado'
   intentos: number
   sap_doc_num: number | null
-  emisiones: { itemCode: string; docNum?: number; lote?: string | null }[] | null
+  // aMano (17/12/2026): componente manual con lote en SAP; lo emite INELPA a mano en SAP.
+  emisiones: { itemCode: string; docNum?: number; lote?: string | null; aMano?: boolean }[] | null
   error_codigo: string | null
   error_mensaje: string | null
   creado_en: string
@@ -244,7 +245,12 @@ export default function EnviosSap() {
                     <td><span className={e.clase}>{e.txt}</span>{m.intentos > 1 && <div className="meta">{m.intentos} intentos</div>}</td>
                     <td>
                       {m.sap_doc_num ? <>Recibo <strong>{m.sap_doc_num}</strong></> : '—'}
-                      {(m.emisiones?.length ?? 0) > 0 && <div className="meta">{m.emisiones!.length} emisión(es)</div>}
+                      {(m.emisiones ?? []).filter((x) => !x.aMano).length > 0 && <div className="meta">{(m.emisiones ?? []).filter((x) => !x.aMano).length} emisión(es)</div>}
+                      {(m.emisiones ?? []).some((x) => x.aMano) && (
+                        <div className="meta" style={{ color: 'var(--estado-pausa, #d97706)' }} title="Llevan lote en SAP: la emisión de producción se hace a mano en SAP">
+                          Emitir a mano en SAP: {(m.emisiones ?? []).filter((x) => x.aMano).map((x) => x.itemCode).join(', ')}
+                        </div>
+                      )}
                     </td>
                     <td style={{ whiteSpace: 'normal', minWidth: 220 }}>
                       {m.error_mensaje ?? (m.confirmado_en ? `Confirmado ${fechaCorta(m.confirmado_en)} ${hhmm(m.confirmado_en)}` : '')}

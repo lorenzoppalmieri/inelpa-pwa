@@ -142,5 +142,6 @@ export function explicarError(status, data, contexto = '') {
   else if (/batch|lote/i.test(base)) pista = ' · Revisar el lote informado.'
   else if (/serial|serie/i.test(base)) pista = ' · Revisar el número de serie.'
   else if (/period|período|posting/i.test(base)) pista = ' · El período contable puede estar cerrado.'
+  else if (/NONE-SSO|DB Credentials|user name or password|usuario o contrase/i.test(base)) pista = ' · SAP no aceptó el inicio de sesión: revisar usuario, clave y CompanyDB (sapCompanyDB) en config.json. Ojo: varios intentos fallidos pueden bloquear al usuario.'
   return `${contexto ? contexto + ': ' : ''}${base}${pista}`.slice(0, 1000)
 }

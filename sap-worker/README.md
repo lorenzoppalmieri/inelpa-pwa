@@ -24,7 +24,8 @@ laboratorio: aprueba ────┴─> Supabase: cola sap_movimientos
 
 Por cada recibo:
 1. Lee la OF en SAP (estado y líneas).
-2. **Caso B:** emite cada componente **manual** con saldo pendiente (`POST /InventoryGenExits`), con lote si lo maneja. Emite lo proporcional a lo que se recibe.
+2. **Caso B:** emite cada componente **manual** con saldo pendiente (`POST /InventoryGenExits`). Emite lo proporcional a lo que se recibe.
+   - Si el componente manual **lleva lote o serie en SAP** (lo pregunta a SAP: `GET /Items`) y la PWA no tiene el lote, **no lo emite**: lo emite INELPA a mano en SAP (decisión del 17/12/2026). Queda anotado como «Emitir a mano en SAP» en la PWA y el recibo sigue igual.
 3. **Caso A** (y cierre del B): hace el recibo (`POST /InventoryGenEntries`). SAP consume solo los automáticos.
 4. Informa a Supabase el N° de documento de SAP, o el error. Planificación lo ve en **Planificación → Envíos a SAP**.
 
@@ -77,6 +78,44 @@ Requisitos: una PC de INELPA **siempre encendida**, con **Node.js 20 o más nuev
    Alternativa: una tarea cada 5 minutos con `node worker.mjs --una-vez`.
 
    Nunca corren dos a la vez en la misma PC (`worker.lock`).
+
+## Pasar el worker a la PC del servidor (instalación definitiva)
+
+Se prueba en una PC cualquiera y después se deja fijo en la PC del servidor de la empresa (siempre prendida).
+
+1. En el servidor: instalar **Node.js LTS** (nodejs.org) y comprobar `node --version` (20 o más).
+2. Comprobar que sale con la IP habilitada y que llega a SAP:
+   ```powershell
+   curl.exe -s ifconfig.me
+   curl.exe -s -o NUL -w "%{http_code}" -X POST -H "Content-Type: application/json" -d "{}" https://c1164u.sl.seidor.cloud:2053/b1s/v2/Login
+   ```
+   La IP tiene que ser **201.235.38.181** y el segundo comando tiene que dar **400 o 401** (no 403).
+3. Copiar la carpeta `sap-worker` **con su `config.json`** a `C:\inelpa\sap-worker` (pendrive o carpeta de red; nunca por mail ni chat: tiene la clave de SAP y el token del worker).
+4. En `config.json` del servidor, cambiar `nombreWorker` a `SERVIDOR-INELPA` (para reconocerlo en la PWA).
+5. Probar: `cd C:\inelpa\sap-worker` y `node worker.mjs --probar-conexion` (dos OK).
+6. Que solo puedan leer `config.json` el sistema y los administradores (PowerShell como administrador):
+   ```powershell
+   icacls C:\inelpa\sap-worker\config.json /inheritance:r /grant:r "SYSTEM:R" "Administradores:F"
+   ```
+   (En Windows en inglés el grupo es `Administrators`.)
+7. Crear la tarea programada (PowerShell **como administrador**):
+   ```powershell
+   $dir = "C:\inelpa\sap-worker"
+   $node = (Get-Command node).Source
+   $accion = New-ScheduledTaskAction -Execute $node -Argument "worker.mjs" -WorkingDirectory $dir
+   $inicio = New-ScheduledTaskTrigger -AtStartup
+   $config = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+   Register-ScheduledTask -TaskName "INELPA SAP Worker" -Action $accion -Trigger $inicio -Settings $config -User "SYSTEM" -RunLevel Highest -Force
+   Start-ScheduledTask -TaskName "INELPA SAP Worker"
+   ```
+8. En la PC donde se probó, **sacar** la tarea para que quede un solo worker:
+   ```powershell
+   Unregister-ScheduledTask -TaskName "INELPA SAP Worker" -Confirm:$false
+   ```
+   (Dos workers no mandarían el mismo recibo dos veces —la base reparte la cola—, pero conviene uno solo para no confundirse.)
+9. En la PWA, Planificación → Envíos a SAP tiene que decir **"● Enviador a SAP conectado (SERVIDOR-INELPA …)"**.
+
+**Cuando se actualice el worker** (cambios en los `.mjs`): copiar al servidor los archivos `.mjs` nuevos, **sin pisar `config.json`**, y reiniciar la tarea (`Stop-ScheduledTask` / `Start-ScheduledTask -TaskName "INELPA SAP Worker"`).
 
 ## Secreto del worker en Supabase
 
