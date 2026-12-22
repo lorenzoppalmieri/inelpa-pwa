@@ -256,8 +256,14 @@ export async function fetchInicial(rol?: Rol): Promise<'ok' | 'sin_sesion' | 'er
       sb.from('logistica_personal').select('*').order('id') as unknown as ConsultaPaginable<PersonalLogisticaRow>, 1)
     // v2.80 — controles de calidad. La tablet del operario no los baja: solo
     // los escribe (al finalizar). Los leen encargados, planificación y Despacho.
+    // v2.84: el operario sí baja las tarjetas de Identificación de bobina de los
+    // últimos 60 días: el de AT tiene que elegir la que dejó BT, y su tablet
+    // tiene que saber cuáles ya cargó.
+    const corteBobinas = new Date(Date.now() - 60 * 86400000).toISOString()
     const controlesCalidadP = rol === 'operario'
-      ? Promise.resolve(null)
+      ? traerTodoDeEstricto<ControlCalidadRow>('controles_calidad', () =>
+          sb.from('controles_calidad').select('*').eq('formulario', 'ident_bobina').gte('actualizado_en', corteBobinas)
+            .order('id') as unknown as ConsultaPaginable<ControlCalidadRow>, 1)
       : traerTodoDeEstricto<ControlCalidadRow>('controles_calidad', () =>
           sb.from('controles_calidad').select('*').order('id') as unknown as ConsultaPaginable<ControlCalidadRow>, 1)
 

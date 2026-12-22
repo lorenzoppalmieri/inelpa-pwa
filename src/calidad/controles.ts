@@ -26,7 +26,8 @@ export type EtapaFinal = 'montaje' | 'pt'
 
 export interface ControlCalidad {
   id: string
-  formulario: FormularioId
+  /** v2.84: 'ident_bobina' = tarjeta de Identificación de bobina (ver calidad/bobinas.ts). */
+  formulario: FormularioId | 'ident_bobina'
   rit: string
   version: string
   /** Solo control final: qué columna es. */
@@ -230,7 +231,7 @@ const u = <T>(v: T | null | undefined): T | undefined => (v == null ? undefined 
 export function controlCalidadFromRow(r: ControlCalidadRow): ControlCalidad {
   return {
     id: r.id,
-    formulario: r.formulario as FormularioId,
+    formulario: r.formulario as ControlCalidad['formulario'],
     rit: r.rit,
     version: r.version,
     etapa: (u(r.etapa) as EtapaFinal | undefined),

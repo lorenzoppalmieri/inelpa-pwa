@@ -20,6 +20,8 @@ import ChecklistCalidad, { type ResultadoChecklist } from '../../calidad/Checkli
 import { formularioParaTarea, idControlTarea, textoDefecto, type ControlCalidad } from '../../calidad/controles'
 import type { FormularioId } from '../../calidad/formularios'
 import { guardarControlCalidad } from '../../sync/syncEngine'
+import { ModalTarjetaOperario, useTarjetasBobina } from '../../calidad/TarjetaBobina'
+import { pideTarjeta, tarjetasDeTarea } from '../../calidad/bobinas'
 
 const ESTADO_CHIP: Record<string, string> = {
   pendiente: 'e-pendiente', en_proceso: 'e-proceso', pausada: 'e-pausa', finalizada: 'e-finalizado',
@@ -101,6 +103,11 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
     loteProducido?: string
   }>(null)
   const [paradaPendiente, setParadaPendiente] = useState<{ causa: CausaParada; obs: string } | null>(null)
+  // v2.84: tarjeta "Identificación de bobina" (Bobinado BT/AT, después de finalizar).
+  const etapaBobina = pideTarjeta(tarea)
+  const tarjetasBobina = useTarjetasBobina()
+  const nTarjetas = etapaBobina ? tarjetasDeTarea(tarjetasBobina, tarea).length : 0
+  const [verTarjeta, setVerTarjeta] = useState(false)
 
   function pedirIniciar() {
     // Misma guarda que `iniciar`, pero ANTES de preguntar: no tiene sentido
@@ -525,6 +532,16 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
               : <span style={{ color: 'var(--estado-fin)' }}>Calidad OK</span>}
           </div>
         )}
+        {etapaBobina && (
+          <div className="card" style={{ flexBasis: '100%', margin: '6px 0 0', borderLeft: `5px solid ${nTarjetas >= cantidadTarea(tarea) ? 'var(--estado-fin)' : 'var(--naranja)'}` }}>
+            <div className="meta" style={{ fontWeight: 700 }}>
+              {nTarjetas >= cantidadTarea(tarea) ? '✓' : '⚠'} Identificación de bobina ({etapaBobina.toUpperCase()}): {nTarjetas} de {cantidadTarea(tarea)} cargada(s)
+            </div>
+            <button className={'btn ' + (nTarjetas >= cantidadTarea(tarea) ? '' : 'btn-primary')} style={{ marginTop: 6, minHeight: 44 }} onClick={() => setVerTarjeta(true)}>
+              {nTarjetas >= cantidadTarea(tarea) ? 'Ver / cargar otra' : 'Completar tarjeta de bobina'}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* v2.38: plano del semielaborado, incrustado al pie de la tarjeta. En la
@@ -581,6 +598,8 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
           onNo={() => setConfirmar(null)}
         />
       )}
+
+      {verTarjeta && <ModalTarjetaOperario tarea={tarea} onCerrar={() => setVerTarjeta(false)} />}
 
       {checklist && (
         <ChecklistCalidad
