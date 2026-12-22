@@ -49,6 +49,10 @@ export interface CampoCalidad {
   tipo: 'texto' | 'hora'
   obligatorio?: boolean
   placeholder?: string
+  /** v2.86: se dibuja debajo de otro campo (la relación, debajo de su bobina). */
+  debajoDe?: string
+  /** Abre el teclado numérico en la tablet. */
+  decimal?: boolean
 }
 
 export interface FormularioCalidad {
@@ -74,6 +78,10 @@ const CAMPOS_PA: CampoCalidad[] = [
   { key: 'bobina_f1', etiqueta: 'Código de bobina F1', tipo: 'texto', obligatorio: true },
   { key: 'bobina_f2', etiqueta: 'Código de bobina F2', tipo: 'texto', placeholder: 'si corresponde' },
   { key: 'bobina_f3', etiqueta: 'Código de bobina F3', tipo: 'texto', placeholder: 'si corresponde' },
+  // v2.86: valor de relación medido en PA, uno por bobina.
+  { key: 'relacion_f1', etiqueta: 'Valor de relación F1', tipo: 'texto', decimal: true, debajoDe: 'bobina_f1' },
+  { key: 'relacion_f2', etiqueta: 'Valor de relación F2', tipo: 'texto', decimal: true, debajoDe: 'bobina_f2', placeholder: 'si corresponde' },
+  { key: 'relacion_f3', etiqueta: 'Valor de relación F3', tipo: 'texto', decimal: true, debajoDe: 'bobina_f3', placeholder: 'si corresponde' },
   { key: 'nucleo', etiqueta: 'Código del núcleo', tipo: 'texto', obligatorio: true },
 ]
 const CAMPOS_ENC: CampoCalidad[] = [

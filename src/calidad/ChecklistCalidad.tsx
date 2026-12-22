@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { FORMULARIOS_CALIDAD, itemsDe, type FormularioCalidad, type FormularioId, type ItemCalidad } from './formularios'
+import { FORMULARIOS_CALIDAD, itemsDe, type CampoCalidad, type FormularioCalidad, type FormularioId, type ItemCalidad } from './formularios'
 import {
   faltantes, resumenControl, respuestaEfectiva, respuestasFinales,
   type ItemNo, type RespuestaCalidad, type RespuestaItem,
@@ -109,6 +109,15 @@ export default function ChecklistCalidad({
   }
   if (!f) return null
 
+  const campo = (c: CampoCalidad) => (
+    <div className="field" key={c.key}>
+      <label>{c.etiqueta}{c.obligatorio ? ' *' : ''}</label>
+      <input className="input" type={c.tipo === 'hora' ? 'time' : 'text'} inputMode={c.decimal ? 'decimal' : undefined}
+        value={datos[c.key] ?? ''} placeholder={c.placeholder}
+        disabled={soloLectura} onChange={(e) => setDatos((d) => ({ ...d, [c.key]: e.target.value }))} />
+    </div>
+  )
+
   let grupoPrevio: string | undefined
   const fila = (it: ItemCalidad) => {
     const r = respuestaEfectiva(it, respuestas, datos)
@@ -181,11 +190,10 @@ export default function ChecklistCalidad({
         <div className="modal-cuerpo">
           {f.campos.length > 0 && (
             <div className="form-grid" style={{ marginBottom: 8 }}>
-              {f.campos.map((c) => (
-                <div className="field" key={c.key}>
-                  <label>{c.etiqueta}{c.obligatorio ? ' *' : ''}</label>
-                  <input className="input" type={c.tipo === 'hora' ? 'time' : 'text'} value={datos[c.key] ?? ''} placeholder={c.placeholder}
-                    disabled={soloLectura} onChange={(e) => setDatos((d) => ({ ...d, [c.key]: e.target.value }))} />
+              {f.campos.filter((c) => !c.debajoDe).map((c) => (
+                <div key={c.key}>
+                  {campo(c)}
+                  {f.campos.filter((x) => x.debajoDe === c.key).map(campo)}
                 </div>
               ))}
             </div>

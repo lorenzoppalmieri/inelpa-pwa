@@ -69,6 +69,16 @@ describe('completar y evaluar', () => {
     expect(faltantes(pa, todoOk('pa_dist'), { bobina_f1: 'B1', nucleo: 'N9' })).toEqual([])
   })
 
+  it('v2.86: PA pide la relación debajo de cada bobina, sin bloquear', () => {
+    for (const f of [FORMULARIOS_CALIDAD.pa_dist, FORMULARIOS_CALIDAD.pa_rural]) {
+      expect(f.campos.filter((c) => c.debajoDe).map((c) => [c.key, c.debajoDe])).toEqual([
+        ['relacion_f1', 'bobina_f1'], ['relacion_f2', 'bobina_f2'], ['relacion_f3', 'bobina_f3'],
+      ])
+      // Todo "debajoDe" apunta a un campo que existe: si no, no se dibujaría.
+      for (const c of f.campos) if (c.debajoDe) expect(f.campos.some((x) => x.key === c.debajoDe && !x.debajoDe)).toBe(true)
+    }
+  })
+
   it('un No necesita observación', () => {
     const r = { ...todoOk('enc_dist'), '4.2.3': { r: 'no' as const } }
     expect(faltantes(enc, r, {})).toEqual(['4.2.3 (observación del No)'])
