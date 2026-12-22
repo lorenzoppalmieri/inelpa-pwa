@@ -130,7 +130,7 @@ export default function EquipoLogistica() {
       {rechazadas.length > 0 && (
         <div className="meta" style={{ color: 'var(--rojo)', marginTop: 8, fontWeight: 700 }}>
           ⛔ {rechazadas.length} cambio(s) del equipo no se pudieron subir al servidor. Se ven en este equipo pero no en
-          las tablets. ¿Se corrió docs/supabase_logistica_personal_v2.71.sql?
+          las tablets. Avisá a sistemas.
         </div>
       )}
 
@@ -154,7 +154,7 @@ export default function EquipoLogistica() {
             {roster.activos.map((nombre) => (
               <span key={nombre} className="estado-chip" style={{ background: 'var(--azul-claro)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 {nombre}
-                <button className="btn" style={{ padding: '0 8px', minHeight: 0, fontSize: '.8rem' }}
+                <button className="btn" style={{ padding: '0 8px', minHeight: 0, fontSize: 'var(--fs-xs)' }}
                   title={`Dar de baja a ${nombre}`} onClick={() => void darDeBaja(nombre)}>✕ baja</button>
               </span>
             ))}
@@ -178,7 +178,7 @@ export default function EquipoLogistica() {
               {deBaja.map((p) => (
                 <div key={p.id} className="meta" style={{ marginTop: 4, display: 'flex', gap: 8, alignItems: 'center' }}>
                   <span>· {p.nombre}{p.actualizadoPor ? ` — baja por ${p.actualizadoPor}` : ''} {fechaCorta(p.actualizadoEn)}</span>
-                  <button className="btn" style={{ padding: '0 8px', minHeight: 0, fontSize: '.8rem' }} onClick={() => void reactivar(p)}>↑ Reactivar</button>
+                  <button className="btn" style={{ padding: '0 8px', minHeight: 0, fontSize: 'var(--fs-xs)' }} onClick={() => void reactivar(p)}>↑ Reactivar</button>
                 </div>
               ))}
             </div>

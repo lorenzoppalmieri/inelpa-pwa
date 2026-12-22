@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useMemo, useState } from 'react'
 import {
   type AutorizacionSGO, type ClaseAutorizacionSGO, type EstadoAutorizacionSGO, type PrioridadAutorizacionSGO,
@@ -50,7 +51,7 @@ export default function AutorizacionesSGOView({ items, onAbrir }: {
   const tiposClase = Object.entries(TIPOS).filter(([id]) => items.some((item) => item.clase === clase && item.tipo === id))
   return <div className="sgo-autorizaciones">
     <div className="card sgo-autorizaciones-cabecera">
-      <div><div className="section-title">REVISIONES 5S Y SEGUIMIENTOS</div><div className="meta">La mejora continua es gestionada por el equipo SGO. Esta vista conserva únicamente la revisión de puntajes y el seguimiento ejecutivo.</div></div>
+      <div><div className="section-title">REVISIONES 5S Y SEGUIMIENTOS</div><Ayuda>La mejora continua es gestionada por el equipo SGO. Esta vista conserva únicamente la revisión de puntajes y el seguimiento ejecutivo.</Ayuda></div>
       <span className="sgo-autorizaciones-privada">Vista privada</span>
     </div>
 

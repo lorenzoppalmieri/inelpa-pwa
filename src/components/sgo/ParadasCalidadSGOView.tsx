@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
@@ -146,7 +147,7 @@ export default function ParadasCalidadSGOView({ usuario, onInvestigar }: { usuar
   }
 
   return <div className="sgo-calidad-productiva">
-    <div className="card sgo-calidad-cabecera"><div><div className="section-title">PARADAS POR PROBLEMAS DE CALIDAD</div><div className="meta">Lara revisa la recurrencia y decide cuáles casos requieren una investigación completa. Descartar no borra la parada de Producción ni altera sus tiempos.</div></div><div className="row-actions"><input className="input" type="month" value={periodo} onChange={(e) => setPeriodo(e.target.value)} /><select className="input" value={area} onChange={(e) => setArea(e.target.value as AreaSGOId | '')}><option value="">Todas las áreas</option>{AREAS_SGO.filter((item) => delPeriodo.some((fila) => fila.areaId === item.id) || filas.some((fila) => fila.areaId === item.id)).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></div></div>
+    <div className="card sgo-calidad-cabecera"><div><div className="section-title">PARADAS POR PROBLEMAS DE CALIDAD</div><Ayuda>Lara revisa la recurrencia y decide cuáles casos requieren una investigación completa. Descartar no borra la parada de Producción ni altera sus tiempos.</Ayuda></div><div className="row-actions"><input className="input" type="month" value={periodo} onChange={(e) => setPeriodo(e.target.value)} /><select className="input" value={area} onChange={(e) => setArea(e.target.value as AreaSGOId | '')}><option value="">Todas las áreas</option>{AREAS_SGO.filter((item) => delPeriodo.some((fila) => fila.areaId === item.id) || filas.some((fila) => fila.areaId === item.id)).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></div></div>
     {!puedeDecidir && <div className="sgo-retrabajos-aviso">Vista de consulta. Las decisiones sobre estas paradas corresponden a Lara y Lorenzo.</div>}
     <div className="sgo-retrabajos-kpis">
       <Kpi valor={delPeriodo.length} label="Paradas del mes" tono="azul" />

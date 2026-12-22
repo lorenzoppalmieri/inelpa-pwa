@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
@@ -58,10 +59,10 @@ export default function SugerenciasEstandar({ nombreMaquina, onClose }: {
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 940, width: '96%', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}>
         <div className="section-title" style={{ marginTop: 0, flex: 'none' }}>🎯 Sugerencias de Tiempos Estándar</div>
-        <div className="meta" style={{ marginBottom: 12, flex: 'none' }}>
+        <Ayuda>
           Compara el <strong>tiempo real</strong> (mediana del período, mín. 3 muestras) contra el estándar que usás hoy.
           Al tocar <strong>✓ Aplicar</strong>, ese tiempo pasa a ser el nuevo estándar y <strong>se autocompleta solo cuando planifiques ese semielaborado</strong> (Bobinado: bobina + máquina · Montaje/manual: sector + modelo).
-        </div>
+        </Ayuda>
 
         {sugerencias.length === 0 ? (
           <div className="empty">No hay desviaciones relevantes: los estándares están alineados con la realidad del período. 👌</div>

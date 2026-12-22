@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
@@ -93,7 +94,7 @@ function ProximasISO({actividades,hoy,onAbrir}:{actividades:ActividadAgendaISO[]
   if (!items.length) return <div className="card agenda-proximas"><div className="meta">Nada a la vista en las próximas semanas. 👌</div></div>
   return <div className="card agenda-proximas">
     <div className="section-title" style={{margin:'0 0 6px'}}>Lo que se viene</div>
-    <div className="meta" style={{marginBottom:8}}>Se avisa según la criticidad de cada actividad. Marcá la semana como hecha en la planilla y deja de aparecer.</div>
+    <Ayuda>Se avisa según la criticidad de cada actividad. Marcá la semana como hecha en la planilla y deja de aparecer.</Ayuda>
     {items.map((p) => <button key={`${p.actividad.id}-${p.fecha}`} className="agenda-prox-item" onClick={() => onAbrir(p.actividad)}>
       <span className={'agenda-prox-chip crit-' + p.actividad.criticidad}>{p.dias < 0 ? `hace ${Math.abs(p.dias)} d` : p.dias === 0 ? 'esta semana' : `en ${p.dias} d`}</span>
       <span className="agenda-prox-tit">{p.actividad.titulo}</span>

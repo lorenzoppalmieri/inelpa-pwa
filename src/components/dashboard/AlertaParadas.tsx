@@ -31,7 +31,7 @@ import { calcularTiempoProductivo } from '../../lib/calendario'
 
 interface Fila { t: Tarea; p: Parada; minutos: number }
 
-export default function AlertaParadas({ compacto = false }: { compacto?: boolean }) {
+export default function AlertaParadas({ compacto = false, desplegado = false }: { compacto?: boolean; desplegado?: boolean }) {
   const tareas = useLiveQuery(() => db.tareas.toArray(), []) ?? []
   const maquinas = useLiveQuery(() => db.maquinas.toArray(), []) ?? []
   const nombreMaquina = useMemo(() => {
@@ -39,7 +39,7 @@ export default function AlertaParadas({ compacto = false }: { compacto?: boolean
     return (id: string) => m.get(id) ?? id
   }, [maquinas])
 
-  const [abierto, setAbierto] = useState(false)
+  const [abierto, setAbierto] = useState(desplegado)
   const [ahora, setAhora] = useState(() => Date.now())
   useEffect(() => { const id = setInterval(() => setAhora(Date.now()), 30000); return () => clearInterval(id) }, [])
   const ahoraISO = new Date(ahora).toISOString()

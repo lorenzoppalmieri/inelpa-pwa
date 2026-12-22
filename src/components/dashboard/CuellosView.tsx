@@ -1,7 +1,9 @@
+import Ayuda from '../ui/Ayuda'
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
 import { fmtDur } from '../../lib/time'
+import { Anillo, Barras, GraficoOTabla } from '../ui/Graficos'
 import { areaSGOLabel } from '../../sgo/types'
 import {
   oeePorEstacion, oeePorSector, agregarOEE, esperaPorArea, restriccionesInternas,
@@ -66,6 +68,7 @@ export default function CuellosView() {
   }, [esperas])
 
   const maxEspera = Math.max(1, ...ranking.map((r) => r.minutos))
+  const maxInterna = Math.max(1, ...internas.map((i) => i.minutos))
   const maxCola = Math.max(1, ...cola.map((c) => c.minutosPendientes))
 
   return (
@@ -73,10 +76,10 @@ export default function CuellosView() {
       <div className="card cuellos-head">
         <div>
           <div className="section-title" style={{ margin: 0 }}>Cuellos de botella y OEE</div>
-          <div className="meta">
+          <Ayuda>
             El OEE se calcula sobre el <strong>turno de cada estación</strong>, no sobre la duración de
             cada transformador. Solo entran las estaciones que trabajaron en el período.
-          </div>
+          </Ayuda>
         </div>
         <select className="select" value={periodoId} onChange={(e) => setPeriodoId(e.target.value as PeriodoId)}>
           {PERIODOS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
@@ -88,23 +91,19 @@ export default function CuellosView() {
       ) : (
         <>
           {/* ---------- OEE de planta ---------- */}
-          <div className="tot-cards">
-            <div className="tot-card destacada">
-              <div className="l">OEE de planta</div>
-              <div className="n" style={{ color: tono(planta.oee) }}>{pct(planta.oee)}</div>
-              <div className="s">{estaciones.length} estación(es) con actividad</div>
-            </div>
-            <div className="tot-card"><div className="l">Disponibilidad</div><div className="n">{pct(planta.disponibilidad)}</div><div className="s">{fmtDur(planta.paradasMin)} en paradas</div></div>
-            <div className="tot-card"><div className="l">Rendimiento</div><div className="n">{pct(planta.rendimiento)}</div><div className="s">{fmtDur(planta.estandarMin)} de estándar producido</div></div>
-            <div className="tot-card"><div className="l">Calidad</div><div className="n">{pct(planta.calidad)}</div><div className="s">{planta.piezasOk} de {planta.piezas} piezas</div></div>
+          <div className="card graf-anillos">
+            <Anillo label="OEE de planta" valor={planta.oee} color={tono(planta.oee)} destacado detalle={`${estaciones.length} estación(es) con actividad`} />
+            <Anillo label="Disponibilidad" valor={planta.disponibilidad} color={tono(planta.disponibilidad)} detalle={`${fmtDur(planta.paradasMin)} en paradas`} />
+            <Anillo label="Rendimiento" valor={planta.rendimiento} color={tono(planta.rendimiento)} detalle={`${fmtDur(planta.estandarMin)} de estándar producido`} />
+            <Anillo label="Calidad" valor={planta.calidad} color={tono(planta.calidad)} detalle={`${planta.piezasOk} de ${planta.piezas} piezas`} />
           </div>
 
           {/* ---------- Quién hace esperar a quién ---------- */}
           <div className="section-title" style={{ margin: '18px 0 6px' }}>Quién genera la espera</div>
-          <div className="meta" style={{ marginBottom: 8 }}>
+          <Ayuda>
             Tiempo que cada área le hizo perder a las demás, según las paradas registradas en planta.
             Las restricciones internas de un sector no entran acá: van más abajo.
-          </div>
+          </Ayuda>
           {ranking.length === 0 ? <div className="empty">Sin esperas imputables en el período. 👌</div> : (
             <div className="card">
               {ranking.map((r) => (
@@ -129,14 +128,15 @@ export default function CuellosView() {
           {internas.length > 0 && (
             <>
               <div className="section-title" style={{ margin: '18px 0 6px' }}>Restricciones internas</div>
-              <div className="meta" style={{ marginBottom: 8 }}>
+              <Ayuda>
                 Tiempo perdido dentro del propio sector. No se le imputa a nadie: son oportunidades de
                 mejora que se resuelven con equipamiento o método, no reclamando a otra área.
-              </div>
+              </Ayuda>
               <div className="card">
                 {internas.map((i) => (
                   <div className="cuello-fila" key={i.motivo}>
                     <div className="cuello-area"><strong>{i.motivo}</strong><span className="meta"> · {i.eventos} vez/veces</span></div>
+                    <div className="cuello-barra"><div style={{ width: `${(i.minutos / maxInterna) * 100}%` }} /></div>
                     <div className="cuello-min">{fmtDur(i.minutos)}</div>
                   </div>
                 ))}
@@ -147,6 +147,13 @@ export default function CuellosView() {
           {/* ---------- OEE por sector ---------- */}
           <div className="section-title" style={{ margin: '18px 0 6px' }}>OEE por sector</div>
           <div className="meta" style={{ marginBottom: 8 }}>Ordenado del más bajo al más alto: arriba está el que hay que mirar.</div>
+          <div className="card">
+            <GraficoOTabla
+              grafico={<Barras tope={20} filas={sectores.map((s) => ({
+                id: s.sectorId, label: s.label, valor: s.datos.oee, color: tono(s.datos.oee), texto: pct(s.datos.oee),
+                sub: `disponib. ${pct(s.datos.disponibilidad)} · rendim. ${pct(s.datos.rendimiento)} · calidad ${pct(s.datos.calidad)}`,
+              }))} />}
+              tabla={(
           <table className="tabla-detalle tabla-cards">
             <thead>
               <tr>
@@ -167,15 +174,18 @@ export default function CuellosView() {
               ))}
             </tbody>
           </table>
+              )}
+            />
+          </div>
         </>
       )}
 
       {/* ---------- Cola por estación ---------- */}
       <div className="section-title" style={{ margin: '18px 0 6px' }}>Cola por estación</div>
-      <div className="meta" style={{ marginBottom: 8 }}>
+      <Ayuda>
         Trabajo pendiente delante de cada estación, en jornadas de 8h 45m. Muestra el cuello
         <strong> antes</strong> de que explote. No depende del período elegido.
-      </div>
+      </Ayuda>
       {cola.length === 0 ? <div className="empty">Sin tareas pendientes.</div> : (
         <div className="card">
           {cola.slice(0, 12).map((c) => (

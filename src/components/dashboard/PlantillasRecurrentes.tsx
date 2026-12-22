@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
@@ -135,15 +136,15 @@ export default function PlantillasRecurrentes({
             generar tareas en los otros dispositivos. Mostrale esto a quien administra el sistema.
           </div>
           {opsFallidas.slice(0, 3).map((o) => (
-            <div className="meta" key={o.id} style={{ marginTop: 4, fontFamily: 'monospace', fontSize: '.78rem' }}>
+            <div className="meta" key={o.id} style={{ marginTop: 4, fontFamily: 'monospace', fontSize: 'var(--fs-xs)' }}>
               · {o.errorSync}
             </div>
           ))}
         </div>
       )}
-      <div className="meta" style={{ marginBottom: 12 }}>
+      <Ayuda>
         Cada plantilla genera automáticamente la tarea del día en la tablet, una a la vez (no se acumulan a futuro).
-      </div>
+      </Ayuda>
 
       {plantillas.length === 0
         ? <div className="empty">Todavía no hay tareas repetitivas. Creá una con el botón “🔁 Repetir” de cualquier tarea.</div>
@@ -153,7 +154,7 @@ export default function PlantillasRecurrentes({
               <div>
                 <h3>{p.titulo}</h3>
                 <div className="meta">
-                  📅 <strong style={{ color: 'var(--azul-claro)' }}>{diasLabel(p.dias) || '—'}</strong>
+                  📅 <strong style={{ color: 'var(--azul-texto)' }}>{diasLabel(p.dias) || '—'}</strong>
                   {p.hora ? <> · 🕗 {p.hora}</> : null}
                   {' · '}{(p.responsables && p.responsables.length) ? p.responsables.join(', ') : <em>sin asignar</em>}
                   {p.detalle ? <> · {p.detalle}</> : null}
@@ -223,7 +224,7 @@ export default function PlantillasRecurrentes({
               {editando.salteos && editando.salteos.length > 0 && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
                   {editando.salteos.map((f) => (
-                    <button key={f} className="btn" onClick={() => void quitarSalteo(f)} style={{ fontSize: '.8rem' }}>{f} ✕</button>
+                    <button key={f} className="btn" onClick={() => void quitarSalteo(f)} style={{ fontSize: 'var(--fs-xs)' }}>{f} ✕</button>
                   ))}
                 </div>
               )}

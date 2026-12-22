@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
@@ -250,9 +251,9 @@ export default function DespachoReportes({ despachos }: { despachos: DespachoTra
                 </tfoot>
               </table>
             </div>
-            <div className="meta" style={{ marginTop: 10 }}>
+            <Ayuda>
               Cliente y series se cargan al registrar el flete. Los viajes anteriores a esta versión muestran el concepto en su lugar.
-            </div>
+            </Ayuda>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 12 }}>
               <button className="btn" onClick={() => setVerFletes(false)}>Cerrar</button>
             </div>

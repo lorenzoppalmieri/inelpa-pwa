@@ -42,7 +42,7 @@ export default function App() {
   return (
     <Layout>
       {/* En la tablet del operario arranca plegado: no tapa botones ni cronómetro. */}
-      {ROLES_BANNER_COMPETIR.includes(usuario.rol) && <BannerCompetir plegadoPorDefecto={usuario.rol === 'operario'} />}
+      {ROLES_BANNER_COMPETIR.includes(usuario.rol) && <BannerCompetir plegadoPorDefecto />}
       {usuario.rol === 'operario' ? <OperarioView />
         : usuario.rol === 'logistica' ? <LogisticaView />
         : usuario.rol === 'laboratorio' ? <LaboratorioView />

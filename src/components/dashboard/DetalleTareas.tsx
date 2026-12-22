@@ -195,7 +195,7 @@ export default function DetalleTareas({ tareas, nombreOperario, nombreMaquina, h
 
           <div className="tot-cab">
             Σ Acumulado{filtrado ? ' del filtro actual' : ''} · <strong>{tot.n}</strong> tarea(s)
-            {q.trim() && <> · <strong style={{ color: 'var(--azul-claro)' }}>“{q.trim()}”</strong></>}
+            {q.trim() && <> · <strong style={{ color: 'var(--azul-texto)' }}>“{q.trim()}”</strong></>}
             {idsAuditoria && (
               <> · <strong style={{ color: 'var(--naranja)' }}>solo observadas</strong>
                 {' '}<button className="ba-link" onClick={() => setIdsAuditoria(null)}>quitar filtro</button>

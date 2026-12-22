@@ -390,7 +390,8 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
           {/* v2.33: la OF va ADENTRO del mismo <h3>, así tiene exactamente el
               tamaño y el peso del título, en todas las áreas. */}
           <h3>{orden?.nroOrden ? `${orden.nroOrden} - ` : ''}{titulo}{tarea.fase ? ` · ${tarea.fase}` : ''}{cant > 1 ? ` · ${cant} u.` : ''}</h3>
-          <div className="meta">{sector.nombre}{comp ? ` · Modelo ${tarea.modelo}` : ''}</div>
+          {/* v2.87: el N° es lo que se compara con la pieza: va grande y arriba. */}
+          {tarea.nroTransformador && <div className="tarea-nro">N° <strong>{tarea.nroTransformador}</strong></div>}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
           <span className={'estado-chip ' + ESTADO_CHIP[tarea.estado]}>{ESTADO_TXT[tarea.estado]}</span>
@@ -416,19 +417,6 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
           ⚠ Falta el N° de serie: sin él no se puede finalizar ni pasar a Laboratorio. Avisá a Planificación.
         </div>
       )}
-      <div className="meta">
-        {tarea.nroTransformador && <>N° transformador: <strong>{tarea.nroTransformador}</strong> · </>}
-        {/* v1.3: el "Tiempo estandar" NO se muestra al operario (evita que regule el ritmo
-            para "cumplir" el tiempo exacto). Solo visible en dashboards de encargado/planificador. */}
-        Prioridad <strong>{tarea.prioridad}</strong>
-        {tarea.inicioReal && <> · Inicio <strong>{fechaCorta(tarea.inicioReal)} {hhmm(tarea.inicioReal)}</strong></>}
-        {tarea.finReal && <> · Fin <strong>{fechaCorta(tarea.finReal)} {hhmm(tarea.finReal)}</strong></>}
-        {totalParada > 0 && <> · Paradas <strong>{fmtDur(totalParada)}</strong></>}
-      </div>
-
-      {/* v2.57: qué materiales lleva la tarea y cuánto (receta de SAP × cantidad). */}
-      <MaterialesTarea tarea={tarea} />
-
       {/* Banner de parada en curso (v1.18: puede haber varias abiertas a la vez). */}
       {paradaAbierta && (
         <div className="parada-activa">
@@ -449,14 +437,13 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
                   : <div className="badge-mat pedido">📦 Pedido de material registrado</div>
             )}
           </div>
-          <button className="btn btn-verde" onClick={() => setConfirmar('reanudar')}>Reanudar</button>
         </div>
       )}
 
       {/* Cronometro de ejecucion en curso */}
       {tarea.estado === 'en_proceso' && tarea.inicioReal && (
-        <div className="meta" style={{ marginBottom: 10 }}>
-          Tiempo en curso: <span className="timer" style={{ fontSize: '1.3rem', color: 'var(--estado-proceso)' }}>{cronometro(tarea.inicioReal, ahora)}</span>
+        <div className="tarea-crono">
+          <span className="meta">Tiempo en curso</span> <span className="timer">{cronometro(tarea.inicioReal, ahora)}</span>
         </div>
       )}
 
@@ -596,6 +583,21 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
         )}
       </div>
 
+      {/* v2.87: lo que no hace falta para trabajar queda a un toque. */}
+      <details className="ver-mas">
+        <summary>Ver más</summary>
+        <div className="meta">
+          {/* v1.3: el "Tiempo estandar" NO se muestra al operario (evita que regule el ritmo
+              para "cumplir" el tiempo exacto). Solo visible en dashboards de encargado/planificador. */}
+          {sector.nombre}{comp ? ` · Modelo ${tarea.modelo}` : ''} · Prioridad <strong>{tarea.prioridad}</strong>
+          {tarea.inicioReal && <> · Inicio <strong>{fechaCorta(tarea.inicioReal)} {hhmm(tarea.inicioReal)}</strong></>}
+          {tarea.finReal && <> · Fin <strong>{fechaCorta(tarea.finReal)} {hhmm(tarea.finReal)}</strong></>}
+          {totalParada > 0 && <> · Paradas <strong>{fmtDur(totalParada)}</strong></>}
+        </div>
+        {/* v2.57: qué materiales lleva la tarea y cuánto (receta de SAP × cantidad). */}
+        <MaterialesTarea tarea={tarea} />
+      </details>
+
       {/* v2.38: plano del semielaborado, incrustado al pie de la tarjeta. En la
           tarea que se está trabajando se abre solo; en las pendientes y
           finalizadas queda detrás de un botón para no bajar todos los planos
@@ -605,6 +607,7 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
         <VisorPlano
           componenteCodigo={tarea.componenteCodigo}
           autoCargar={tarea.estado === 'en_proceso' || tarea.estado === 'pausada'}
+          ocultarSinPlano
         />
       )}
 

@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
@@ -142,7 +143,7 @@ export default function ControlesSGOView({ usuario, onOpenEvento, controlInicial
 
   return <div className="sgo-controles sgo-controles-unificados">
     <div className="card sgo-controles-unificados-cabecera">
-      <div><div className="section-title">CONTROLES SGO</div><div className="meta">5S semanal: disponible desde el lunes y con plazo hasta el viernes inclusive. Preferentemente jueves o viernes. Cada semana conserva sus propios controles e informes.</div></div>
+      <div><div className="section-title">CONTROLES SGO</div><Ayuda>5S semanal: disponible desde el lunes y con plazo hasta el viernes inclusive. Preferentemente jueves o viernes. Cada semana conserva sus propios controles e informes.</Ayuda></div>
       <div className="row-actions">
         {lorenzo && <button className="btn btn-primary" onClick={() => { setSeccion('programacion'); setEditor(null) }}>+ Nuevo control</button>}
       </div>

@@ -1,3 +1,4 @@
+import Ayuda from '../components/ui/Ayuda'
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/dexie'
@@ -406,10 +407,10 @@ export default function CalidadView() {
       {/* ---------- PIEZAS TERMINADAS (v2.82) ---------- */}
       {sub === 'piezas' && (
         <>
-          <div className="meta" style={{ marginBottom: 8 }}>
+          <Ayuda>
             Semielaborados terminados. Si una pieza tuya o una que recibiste de otra área viene con problemas,
             mandala a retrabajo: le llega a quien la fabricó y queda registrado en SGO.
-          </div>
+          </Ayuda>
           <div className="filtros">
             <input className="input" value={buscarPiezas} onChange={(e) => setBuscarPiezas(e.target.value)}
               placeholder="Buscar por modelo, N°, código de bobina o colaborador…" style={{ flex: 1, minWidth: 220 }} />

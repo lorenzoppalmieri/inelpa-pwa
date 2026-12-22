@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
@@ -138,13 +139,13 @@ export default function PanelCorteLuz() {
     <>
       <div className="card">
         <div className="section-title">Registrar un corte de luz</div>
-        <div className="meta" style={{ marginBottom: 12 }}>
+        <Ayuda>
           Cuando vuelve la luz, cargá acá el rango. El sistema le suma la parada a
           <strong> todas las tareas que estaban trabajando</strong> en los sectores
           afectados, así el tiempo no le queda como demora sin justificar a nadie.
           <br />
           Aparece sola en el Gantt y en la tarjeta del operario.
-        </div>
+        </Ayuda>
 
         <div className="form-grid">
           <div className="field">
@@ -210,7 +211,7 @@ export default function PanelCorteLuz() {
                       <span aria-hidden="true" style={{ display: 'inline-block', width: 14, transition: 'transform .15s', transform: abierto ? 'rotate(90deg)' : 'none' }}>▸</span>
                       <strong>{s.nombre}</strong>
                       {enMarcha > 0 && <span className="meta" style={{ color: 'var(--naranja)' }}>● {enMarcha} en marcha</span>}
-                      {!entero && marcadas > 0 && <span className="meta" style={{ color: 'var(--azul-claro)' }}>{marcadas} marcada(s)</span>}
+                      {!entero && marcadas > 0 && <span className="meta" style={{ color: 'var(--azul-texto)' }}>{marcadas} marcada(s)</span>}
                     </button>
                     <button
                       type="button"

@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
@@ -372,8 +373,8 @@ export default function DespachoView({ vista: vistaProp, onVista }: {
       {/* Indicadores */}
       <div className="logi-kpis">
         <div className="logi-kpi"><div className="n">{g.esperando.length}</div><div className="l">Esperando embalaje</div></div>
-        <div className="logi-kpi"><div className="n" style={{ color: 'var(--estado-proceso)' }}>{g.proceso.length}</div><div className="l">En proceso</div></div>
-        <div className="logi-kpi"><div className="n" style={{ color: 'var(--azul-claro)' }}>{g.embalado.length}</div><div className="l">Embalados (listos)</div></div>
+        <div className="logi-kpi"><div className="n" style={{ color: 'var(--azul-texto)' }}>{g.proceso.length}</div><div className="l">En proceso</div></div>
+        <div className="logi-kpi"><div className="n" style={{ color: 'var(--azul-texto)' }}>{g.embalado.length}</div><div className="l">Embalados (listos)</div></div>
         <div className="logi-kpi"><div className="n" style={{ color: 'var(--naranja)' }}>{g.despHoy}</div><div className="l">Despachados hoy</div></div>
         <div className="logi-kpi"><div className="n">{g.prom ? fmtDur(g.prom) : '—'}</div><div className="l">Tiempo prom. embalaje</div></div>
       </div>
@@ -516,11 +517,11 @@ export default function DespachoView({ vista: vistaProp, onVista }: {
           depósito sigue disponible en el stock, no hace falta volver a cargarlo. */}
       <div className="card" style={{ borderLeft: '4px solid var(--azul-claro)' }}>
         <div className="section-title" style={{ marginTop: 0 }}>¿De dónde salen los transformadores?</div>
-        <div className="meta">
+        <Ayuda>
           Aparecen solos en <strong>Esperando embalaje</strong> cuando Laboratorio finaliza el ensayo y lo aprueba,
           con su protocolo adjunto. Los que ya están guardados se manejan desde <strong>Stock de transformadores</strong>.
           No se cargan a mano: sin ensayo liberado, un trafo no puede prepararse para despacho.
-        </div>
+        </Ayuda>
       </div>
 
       {/* Válvula para unidades anteriores a la app. Solo gerencia. */}

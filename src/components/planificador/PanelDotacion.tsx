@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
@@ -90,10 +91,10 @@ export default function PanelDotacion() {
     <>
       <div className="card">
         <div className="section-title" style={{ marginTop: 0 }}>Colaboradores</div>
-        <div className="meta" style={{ marginBottom: 12 }}>
+        <Ayuda>
           Cuántos somos hoy. Es el número que divide los transformadores aprobados por Laboratorio en el banner
           <strong> “¡Multipliquemos para poder competir!”</strong>. Sumá o restá cuando entra o se va alguien.
-        </div>
+        </Ayuda>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           {boton('−', -1)}

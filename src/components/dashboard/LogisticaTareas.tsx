@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
@@ -385,7 +386,7 @@ export default function LogisticaTareas({
   // Etiqueta de responsable(s) o "sin asignar".
   function respTxt(t: TareaLogistica) {
     const r = responsablesDe(t)
-    if (r.length === 0) return <em style={{ color: 'var(--azul-claro)' }}>Sin asignar · la puede tomar cualquiera</em>
+    if (r.length === 0) return <em style={{ color: 'var(--azul-texto)' }}>Sin asignar · la puede tomar cualquiera</em>
     return <>{r.length > 1 ? 'Responsables' : 'Responsable'} <strong>{r.join(', ')}</strong></>
   }
   async function borrar(t: TareaLogistica) {
@@ -532,9 +533,9 @@ export default function LogisticaTareas({
           <button className="btn" onClick={() => { setFiltroFecha(''); setFiltroPeriodo('mes_actual'); setFiltroEstado('todos'); setBuscar('') }}>↺ Limpiar filtros</button>
         )}
       </div>
-      <div className="meta" style={{ marginBottom: 12 }}>
+      <Ayuda>
         Pendientes y en curso se muestran siempre completas. El período recorta solo el historial de finalizadas.
-      </div>
+      </Ayuda>
 
       {/* Pendientes — el colaborador todavia no la arranco */}
       {verPend && <>

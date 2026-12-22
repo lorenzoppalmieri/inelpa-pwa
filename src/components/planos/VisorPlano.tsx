@@ -28,11 +28,15 @@ const ZOOMS = [1, 1.5, 2, 3, 4]
 // deja en blanco (o se cierra la pestaña). Por encima de esto se baja la nitidez.
 const MAX_PIXELES = 12_000_000
 
-export default function VisorPlano({ componenteCodigo, autoCargar = true }: {
+export default function VisorPlano({ componenteCodigo, autoCargar = true, ocultarSinPlano = false }: {
   componenteCodigo?: string
   autoCargar?: boolean
+  /** v2.87: si se buscó solo y no hay plano, no mostrar nada (tarjeta del operario). */
+  ocultarSinPlano?: boolean
 }) {
   const [pedido, setPedido] = useState(autoCargar)
+  // Si lo pidió la persona con el botón, siempre se le contesta.
+  const [aMano, setAMano] = useState(false)
   const [visible, setVisible] = useState(false)
   const [estado, setEstado] = useState<Estado>('espera')
   const [error, setError] = useState('')
@@ -173,12 +177,15 @@ export default function VisorPlano({ componenteCodigo, autoCargar = true }: {
 
   if (!componenteCodigo) return null
 
+  // Se deja el div (con su ref) para no perder el observador de visibilidad.
+  if (ocultarSinPlano && !aMano && estado === 'sin_plano') return <div ref={cajaRef} />
+
   const titulo = `📐 Plano${plano?.revision ? ` · Rev ${plano.revision}` : ''}`
 
   return (
     <div className={'visor-plano' + (completa ? ' pantalla-completa' : '')} ref={cajaRef}>
       {!pedido ? (
-        <button className="btn btn-bloque" onClick={() => setPedido(true)}>📐 Ver plano</button>
+        <button className="btn btn-bloque" onClick={() => { setAMano(true); setPedido(true) }}>📐 Ver plano</button>
       ) : (
         <>
           <div className="visor-plano-head">

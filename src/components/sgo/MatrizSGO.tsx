@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useMemo, useState } from 'react'
 import { fechaLocalISO } from '../../lib/time'
 import { estadoIndicador, type EstadoSemaforo, type IndicadorSGO } from '../../sgo/indicadores'
@@ -93,7 +94,7 @@ export default function MatrizSGO({ eventos, acciones, indicadores, controles = 
     <div className="sgo-matriz-encabezado">
       <div>
         <div className="section-title">Tablero integral · Área × Pilares</div>
-        <div className="meta">Cada celda separa el resultado del KPI de los pendientes actuales. Un KPI conforme no cancela una alerta. Tocá la celda para ver responsables y compromisos.</div>
+        <Ayuda>Cada celda separa el resultado del KPI de los pendientes actuales. Un KPI conforme no cancela una alerta. Tocá la celda para ver responsables y compromisos.</Ayuda>
       </div>
       <div className="sgo-cobertura" title="Celdas con al menos un KPI y valor disponible">
         <span>Cobertura de medición</span><strong>{cobertura}%</strong>

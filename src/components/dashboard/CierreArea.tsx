@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useMemo } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
@@ -109,14 +110,14 @@ export default function CierreArea({ area, ventana, onVolver }: {
           </div>
         ))}
 
-      <div className="meta" style={{ marginTop: 10 }}>
+      <Ayuda>
         <strong>Realizadas</strong> cuenta por la fecha en que la tarea se terminó:
         una bobina empezada el viernes y cerrada el lunes suma en la semana nueva.
         <br />
         <strong>El objetivo</strong> queda fijo en el período para el que se pidió el
         trabajo. Mover una tarea atrasada en el Gantt cambia cuándo se va a hacer,
         no lo que se había pedido — por eso el denominador no se achica.
-      </div>
+      </Ayuda>
     </div>
   )
 }

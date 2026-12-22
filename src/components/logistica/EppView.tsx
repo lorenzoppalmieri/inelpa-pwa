@@ -332,7 +332,7 @@ export default function EppView() {
                               <strong>{def.nombre}</strong>
                               {def.yaNoAsignado && <div className="meta" style={{ color: 'var(--naranja)' }}>ya no asignado · se muestran las entregas del año</div>}
                               {!def.yaNoAsignado && def.origen !== 'catalogo' && (
-                                <div className="meta" style={{ color: 'var(--azul-claro)' }}>✎ {ORIGEN_EPP_LABEL[def.origen]}</div>
+                                <div className="meta" style={{ color: 'var(--azul-texto)' }}>✎ {ORIGEN_EPP_LABEL[def.origen]}</div>
                               )}
                             </td>
                             <td style={{ padding: '8px 6px', whiteSpace: 'nowrap' }} className="meta">{def.frecuencia}</td>
@@ -343,7 +343,7 @@ export default function EppView() {
                                     key={e.id} className="btn" title={`Entregado ${fechaCorta(e.fecha)} ${hhmm(e.fecha)}${e.entregadaPor ? ` por ${e.entregadaPor}` : ''}${e.solicitudId ? ' · reposición extraordinaria' : ''}${gestiona ? ' — clic para anular' : ''}`}
                                     onClick={() => tocarEntrega(e, c)}
                                     style={{
-                                      padding: '2px 8px', minHeight: 0, fontSize: '.8rem',
+                                      padding: '2px 8px', minHeight: 0, fontSize: 'var(--fs-xs)',
                                       background: e.solicitudId ? 'var(--naranja)' : 'var(--estado-fin)',
                                       color: '#fff', border: 'none',
                                     }}

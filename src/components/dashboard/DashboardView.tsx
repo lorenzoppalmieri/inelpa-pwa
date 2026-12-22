@@ -15,12 +15,11 @@ import {
 import GanttOperativo from './GanttOperativo'
 import KpiPanel from './KpiPanel'
 import AndonView from './AndonView'
-import AlertaMaterial from './AlertaMaterial'
-import AlertaParadas from './AlertaParadas'
+import AlertasResumen from './AlertasResumen'
 import CuellosView from './CuellosView'
 import SugerenciasEstandar from './SugerenciasEstandar'
 import PlanificacionView from '../planificador/PlanificacionView'
-import AlertaRetrabajos, { useRetrabajosPendientes } from './AlertaRetrabajos'
+import { useRetrabajosPendientes } from './AlertaRetrabajos'
 import MensajesPlanificador from '../mensajes/MensajesPlanificador'
 import MensajesInbox, { useMensajesNoLeidos } from '../mensajes/MensajesInbox'
 import CalidadView from '../../calidad/CalidadView'
@@ -161,23 +160,14 @@ export default function DashboardView() {
     <div>
       <div className="section-title">
         Tablero de control · {permisos?.verTodosSectores ? 'Planta completa' : 'Mis sectores'} · semana {semana.split('-W')[1]}
-        {enParada > 0 && <span className="estado-chip e-pausa" style={{ marginLeft: 10 }}>{enParada} en parada</span>}
+        {/* v2.87: planta completa ya ve el total en la línea de avisos; acá queda solo
+            para quien mira un recorte (los avisos cuentan toda la planta). */}
+        {enParada > 0 && !permisos?.verTodosSectores && <span className="estado-chip e-pausa" style={{ marginLeft: 10 }}>{enParada} en parada</span>}
       </div>
 
-      {/* v1.11: alerta de espera de material visible para encargado/planificador. */}
-      <AlertaMaterial compacto />
-
-      {/* v2.17: el resto de las paradas abiertas (ayuda en el sector, falta de
-          herramienta, calidad...). Va SEPARADO del cartel de logística porque
-          ese tiene un destinatario concreto; éstas se resuelven en el sector.
-          Antes el chip "N en parada" del título era el único indicio y había que
-          ir a "Asignar tareas" a filtrar por pausadas para ver cuáles eran. */}
-      <AlertaParadas compacto />
-
-      {/* v1.73: retrabajos de laboratorio. Se ve desde CUALQUIER pestaña: antes
-          vivía solo dentro de Planificación y se perdía si el planificador
-          estaba parado en Gantt o KPIs. */}
-      {permisos?.cargarProgramacion && <AlertaRetrabajos onIr={() => setVista('planificacion')} />}
+      {/* v2.87: los tres avisos (material, otras paradas, rechazados en Laboratorio)
+          en una línea; cada uno se abre al tocarlo. Se ven desde cualquier pestaña. */}
+      <AlertasResumen conRetrabajos={!!permisos?.cargarProgramacion} onIrRetrabajos={() => setVista('planificacion')} />
 
       <div className="tabs tabs-nav no-print">
         <button className={'tab' + (vista === 'gantt' ? ' active' : '')} onClick={() => setVista('gantt')}><span className="nav-ico" aria-hidden="true">📈</span><span className="nav-txt-largo">Gantt operativo</span><span className="nav-txt-corto">Gantt</span></button>
@@ -332,9 +322,10 @@ function DashboardCuerpo(props: {
             />
           </>
         )}
-      </div>
-
-      <div className="export-bar no-print">
+        {/* v2.87: exportar e imprimir se usan de vez en cuando: van en un menú. */}
+        <details className="mas-acciones">
+          <summary className="btn">⋯ Más</summary>
+          <div className="mas-acciones-lista" onClick={(e) => { const m = e.currentTarget.parentElement; if ((e.target as HTMLElement).closest('button')) m?.removeAttribute('open') }}>
         {vista === 'kpis' ? (
           <>
             <button
@@ -347,7 +338,7 @@ function DashboardCuerpo(props: {
               className="btn"
               disabled={!puedeKpi}
               title={puedeKpi ? 'Imprimir / guardar como PDF (vista A4)' : 'No hay datos para imprimir'}
-              onClick={() => window.print()}
+              onClick={() => setTimeout(() => window.print(), 50)}
             >🖨 Imprimir reporte</button>
             {!soloLectura && (
               <button
@@ -369,6 +360,8 @@ function DashboardCuerpo(props: {
         {((vista === 'kpis' && !puedeKpi) || (vista === 'gantt' && !puedeProg)) && (
           <span className="meta" style={{ alignSelf: 'center' }}>Sin datos para exportar en esta selección.</span>
         )}
+          </div>
+        </details>
       </div>
 
       {vista === 'gantt'

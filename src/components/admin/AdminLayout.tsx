@@ -65,7 +65,7 @@ export default function AdminLayout() {
       <Sidebar activo={modulo} onSelect={seleccionar} colapsado={colapsado} onToggle={alternar} />
       <section className="admin-main">
         {/* v2.77: el mismo banner que ven los colaboradores. */}
-        <BannerCompetir />
+        <BannerCompetir plegadoPorDefecto />
         {/* Encabezado del módulo: deja claro en qué área está parado. */}
         {modulo !== 'planificacion' && (
           <div className="admin-crumb no-print">

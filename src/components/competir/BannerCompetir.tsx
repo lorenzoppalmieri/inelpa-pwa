@@ -16,7 +16,8 @@ import { useIndicadorCompetir, mesActual } from './useIndicadorCompetir'
 // saltea archivos .tsx con emojis literales.
 // ============================================================
 
-const CLAVE_PLEGADO = 'inelpa.competir.plegado'
+// v2.87: clave nueva para que arranque plegado también donde había quedado abierto.
+const CLAVE_PLEGADO = 'inelpa.competir.plegado.v2'
 
 const EJES: { ico: string; txt: string }[] = [
   { ico: '\u{1F91D}', txt: 'Trabajo en equipo' },

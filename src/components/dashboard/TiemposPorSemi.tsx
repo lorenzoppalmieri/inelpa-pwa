@@ -1,8 +1,10 @@
+import Ayuda from '../ui/Ayuda'
 import { useMemo, useState } from 'react'
 import type { Tarea, AreaDemora } from '../../types'
 import { tiemposPorSemielaborado } from '../../lib/tiemposPorSemi'
 import { descargarCSV } from '../../lib/export'
 import { fmtDur } from '../../lib/time'
+import { Barras, GraficoOTabla } from '../ui/Graficos'
 
 // ============================================================
 // TIEMPOS REALES POR SEMIELABORADO (v2.14)
@@ -51,8 +53,27 @@ export default function TiemposPorSemi({ tareas }: { tareas: Tarea[] }) {
         [], cab, ...filasCsv])
   }
 
+  // En el gráfico van primero las que más se fabricaron. La raya es el estándar.
+  const maxMin = Math.max(1, ...filas.map((f) => Math.max(f.medianaMin, f.estandarMin)))
+  const grafico = (
+    <>
+      <div className="graf-leyenda">
+        <span><i style={{ background: 'var(--estado-fin)' }} />Mediana dentro del estándar</span>
+        <span><i style={{ background: 'var(--rojo)' }} />Más de 10% arriba</span>
+        <span><i className="raya" />Estándar</span>
+      </div>
+      <Barras filas={[...filas].sort((a, b) => b.muestras - a.muestras).map((f) => ({
+        id: f.id, label: f.semielaborado, sub: `${f.modelo} · ${f.sector} · ${f.muestras} u.`,
+        valor: f.medianaMin / maxMin, marca: f.estandarMin > 0 ? f.estandarMin / maxMin : undefined,
+        color: f.estandarMin <= 0 ? 'var(--azul-texto)' : f.desvioPct > 0.1 ? 'var(--rojo)' : 'var(--estado-fin)',
+        texto: f.estandarMin > 0 ? `${fmtDur(f.medianaMin)} (${f.desvioPct > 0 ? '+' : ''}${Math.round(f.desvioPct * 100)}%)` : fmtDur(f.medianaMin),
+        titulo: `Mediana ${fmtDur(f.medianaMin)} · Estándar ${fmtDur(f.estandarMin)} · Promedio ${fmtDur(f.promedioMin)}`,
+      }))} />
+    </>
+  )
+
   return (
-    <div className="card" style={{ overflowX: 'auto' }}>
+    <div>
       <div className="filtros" style={{ marginBottom: 10 }}>
         <select className="select" value={filtro} onChange={(e) => setFiltro(e.target.value as Filtro)}>
           {FILTROS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
@@ -60,23 +81,23 @@ export default function TiemposPorSemi({ tareas }: { tareas: Tarea[] }) {
         <input className="input" style={{ flex: 1, minWidth: 200 }} value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="🔍 Buscar semielaborado, modelo o sector…" />
-        <button className="btn btn-primary" disabled={filas.length === 0} onClick={exportar}>
+        <button className="btn no-print" disabled={filas.length === 0} onClick={exportar}>
           ⬇ Exportar (Excel)
         </button>
       </div>
 
-      <div className="meta" style={{ marginBottom: 10 }}>
+      <Ayuda>
         Tiempo <strong>neto</strong>: lo que llevó hacer la pieza, ya descontadas las
         demoras justificadas, las noches, los fines de semana y el almuerzo.
         <br />
         Mirá la <strong>mediana</strong>, no el promedio: una sola tarea mal cerrada
         mueve el promedio y deja la mediana quieta. Si los dos números están lejos,
         ese grupo tiene datos para revisar.
-      </div>
+      </Ayuda>
 
       {filas.length === 0
         ? <div className="empty">No hay tareas finalizadas para esa selección.</div>
-        : (
+        : <GraficoOTabla grafico={grafico} tabla={<div style={{ overflowX: 'auto' }}>
           <table className="tabla-detalle tabla-cards">
             <thead>
               <tr>
@@ -117,7 +138,7 @@ export default function TiemposPorSemi({ tareas }: { tareas: Tarea[] }) {
               })}
             </tbody>
           </table>
-        )}
+        </div>} />}
     </div>
   )
 }

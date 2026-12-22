@@ -231,7 +231,7 @@ export default function FichaDespacho({ despacho: d, onClose, puedeEditar = fals
                   <img src={url} alt="foto trafo" style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--borde)' }} />
                 </a>
                 <button title="Quitar" onClick={() => void quitarFoto(url)}
-                  style={{ position: 'absolute', top: -6, right: -6, width: 20, height: 20, borderRadius: '50%', border: 'none', background: 'var(--rojo)', color: '#fff', cursor: 'pointer', fontSize: 12, lineHeight: '20px', padding: 0 }}>✕</button>
+                  style={{ position: 'absolute', top: -6, right: -6, width: 20, height: 20, borderRadius: '50%', border: 'none', background: 'var(--rojo)', color: '#fff', cursor: 'pointer', fontSize: 'var(--fs-xs)', lineHeight: '20px', padding: 0 }}>✕</button>
               </div>
             ))}
             {(d.fotos ?? []).length === 0 && !d.fotosPurgadas && <div className="meta">Sin fotos todavía.</div>}

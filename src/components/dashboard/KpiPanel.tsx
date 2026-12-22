@@ -1,25 +1,34 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import type { Tarea } from '../../types'
-import { calcularOEE, desviosPorModelo, eficienciaPorOperario, excedeTolerancia, filtrarPorRango, pct, type VentanaKPI } from '../../lib/kpi'
+import { calcularOEE, eficienciaPorOperario, filtrarPorRango, pct, type VentanaKPI } from '../../lib/kpi'
+import { tendenciaKpi, pasoPara } from '../../lib/tendenciaKpi'
 import { fmtDur } from '../../lib/time'
+import { Anillo, Barras, Bloque, Tendencia, colorKpi } from '../ui/Graficos'
 import ParetoDemoras from './ParetoDemoras'
 import EstimadoVsRealizado from './EstimadoVsRealizado'
 import DetalleTareas from './DetalleTareas'
 import TiemposPorSemi from './TiemposPorSemi'
 import DiagnosticoTiempos from './DiagnosticoTiempos'
 
-function barColor(v: number): string {
-  if (v >= 0.85) return 'var(--estado-fin)'
-  if (v >= 0.6) return 'var(--naranja)'
-  return 'var(--rojo)'
-}
+const PASO_TXT = { dia: 'por día', semana: 'por semana', mes: 'por mes' } as const
 
-function KpiBar({ label, value }: { label: string; value: number }) {
+/** Bloque cerrado que se abre al tocarlo; al imprimir se abre solo. */
+function Plegable({ titulo, children }: { titulo: string; children: ReactNode }) {
+  const [abierto, setAbierto] = useState(false)
+  useEffect(() => {
+    // flushSync: el navegador saca la foto apenas vuelve de este aviso.
+    const abrir = () => flushSync(() => setAbierto(true))
+    window.addEventListener('beforeprint', abrir)
+    return () => window.removeEventListener('beforeprint', abrir)
+  }, [])
   return (
-    <div className="kpi">
-      <div className="label">{label}</div>
-      <div className="value">{pct(value)}</div>
-      <div className="bar"><span style={{ width: pct(value), background: barColor(value) }} /></div>
-    </div>
+    <section className="card graf-bloque">
+      <button type="button" className="graf-plegable" aria-expanded={abierto} onClick={() => setAbierto((v) => !v)}>
+        <span>{titulo}</span><span aria-hidden="true">{abierto ? '▴' : '▾'}</span>
+      </button>
+      {abierto && children}
+    </section>
   )
 }
 
@@ -43,99 +52,66 @@ export default function KpiPanel({ tareas, nombreOperario, nombreMaquina, huecos
   soloLectura?: boolean
 }) {
   const oee = calcularOEE(tareas, ventana)
-  const desvios = desviosPorModelo(tareas, huecos, ventana)
   const efic = [...eficienciaPorOperario(tareas, ventana).values()].sort((a, b) => b.eficiencia - a.eficiencia)
   // "Tiempos por semielaborado" es la duración de PIEZAS ENTERAS: un pedazo de
   // bobina no sirve para una mediana. Va con las terminadas dentro del período
   // (regla de v2.22), no con el solapamiento que usa el resto.
   const piezasDelPeriodo = ventana ? filtrarPorRango(tareas, ventana.desde, ventana.hasta) : tareas
 
+  const tendencia = useMemo(() => (ventana ? tendenciaKpi(tareas, ventana) : []), [tareas, ventana])
+  const sinDatos = !tareas.some((t) => t.estado === 'finalizada')
+
   return (
     <div>
-      {/* OEE simplificado */}
-      <div className="section-title">OEE de planta (sobre tareas finalizadas)</div>
-      <div className="kpi-grid">
-        <div className="kpi" style={{ borderColor: 'var(--azul-claro)' }}>
-          <div className="label">OEE Global</div>
-          <div className="value" style={{ color: barColor(oee.oee) }}>{pct(oee.oee)}</div>
-          <div className="bar"><span style={{ width: pct(oee.oee), background: barColor(oee.oee) }} /></div>
+      {/* v2.87: primero los gráficos (cómo venimos y dónde se pierde el tiempo);
+          las tablas siguen estando, a un toque. Las cuentas son las de siempre. */}
+      <Bloque titulo="OEE de planta (sobre tareas finalizadas)">
+        <div className="graf-anillos">
+          <Anillo label="OEE global" valor={oee.oee} destacado vacio={sinDatos} />
+          <Anillo label="Disponibilidad" valor={oee.disponibilidad} vacio={sinDatos} />
+          <Anillo label="Rendimiento" valor={oee.rendimiento} vacio={sinDatos} />
+          <Anillo label="Calidad" valor={oee.calidad} vacio={sinDatos} />
         </div>
-        <KpiBar label="Disponibilidad" value={oee.disponibilidad} />
-        <KpiBar label="Rendimiento" value={oee.rendimiento} />
-        <KpiBar label="Calidad" value={oee.calidad} />
-      </div>
+      </Bloque>
 
-      {/* Tiempo estimado vs realizado (por maquina / modelo) */}
-      <div className="section-title">Tiempo estimado vs realizado</div>
-      <EstimadoVsRealizado tareas={tareas} nombreMaquina={nombreMaquina} huecos={huecos} ventana={ventana} />
+      {/* Con un solo punto no hay evolución que mirar. */}
+      {ventana && tendencia.length > 1 && (
+        <Bloque titulo={`Evolución ${PASO_TXT[pasoPara(ventana)]}`}>
+          <Tendencia nombreLinea="OEE" nombreBarra="Tareas terminadas"
+            puntos={tendencia.map((p) => ({ label: p.label, linea: p.oee, barra: p.terminadas }))} />
+        </Bloque>
+      )}
 
-      {/* Neto vs Estandar por modelo.
-          v2.00: la barra graficaba el Real CRUDO (con las esperas ya justificadas
-          adentro) y por eso mostraba +495%. Ahora grafica el NETO. */}
-      <div className="section-title">Tiempo neto vs estandar por modelo</div>
-      <div className="card">
-        {desvios.length === 0 ? <div className="empty">Sin tareas finalizadas aun.</div> : desvios.map((d) => {
-          const sobre = excedeTolerancia(d.neto, d.estandar)
-          const detalle =
-            `${d.modelo} · ${d.n} u.\n` +
-            `Tiempo Real crudo: ${fmtDur(d.real)}\n` +
-            `Demoras justificadas: ${fmtDur(d.justificada)}\n` +
-            `Tiempo Neto: ${fmtDur(d.neto)}\n` +
-            `Estimado: ${fmtDur(d.estandar)}`
-          return (
-            <div key={d.modelo} className="pareto-row" title={detalle}>
-              <div className="pareto-lbl">{d.modelo}<div className="sub meta">{d.n} u.</div></div>
-              <div className="pareto-bar-wrap">
-                <div className="pareto-bar" style={{
-                  width: `${Math.min(100, (d.neto / Math.max(1, d.estandar, d.neto)) * 100)}%`,
-                  background: sobre ? 'var(--rojo)' : 'var(--estado-fin)',
-                  color: '#fff',
-                }}>
-                  neto {fmtDur(d.neto)} vs est {fmtDur(d.estandar)}
-                </div>
-              </div>
-              <div style={{ width: 70, textAlign: 'right', fontWeight: 800, color: sobre ? 'var(--rojo)' : 'var(--estado-fin)' }}>
-                {d.desvioPct > 0 ? '+' : ''}{(d.desvioPct * 100).toFixed(0)}%
-              </div>
-            </div>
-          )
-        })}
-      </div>
+      <Bloque titulo="Dónde se pierde el tiempo (Pareto de demoras)">
+        <ParetoDemoras tareas={tareas} ventana={ventana} />
+      </Bloque>
 
-      {/* v2.14: cuánto tarda realmente cada pieza. Va ANTES del detalle por
-          tarea porque responde la pregunta de planificación ("¿con qué tiempo
-          cargo esta bobina?"), mientras que el detalle sirve para auditar una
-          tarea puntual. */}
-      <div className="section-title">Tiempos reales por semielaborado</div>
-      <TiemposPorSemi tareas={piezasDelPeriodo} />
+      {/* v2.87: "Neto vs estándar por modelo" era este mismo gráfico con el botón
+          "Por modelo" apretado; se dejó uno solo. */}
+      <Bloque titulo="Tiempo estimado vs realizado">
+        <EstimadoVsRealizado tareas={tareas} nombreMaquina={nombreMaquina} huecos={huecos} ventana={ventana} />
+      </Bloque>
 
-      {/* v1.16: detalle por tarea con las 5 metricas canonicas (filtrable). */}
-      <div className="section-title">Detalle por tarea (Estimado · Real · Demorado · Demora justificada · Demora sin justificar)</div>
-      {/* v1.68: herramienta de diagnóstico. Muestra, tarea por tarea, las paradas
-          que la app tiene guardadas y cómo se arma la demora sin justificar. */}
-      <DiagnosticoTiempos tareas={tareas} nombreOperario={nombreOperario} />
+      {/* v2.14: cuánto tarda realmente cada pieza ("¿con qué tiempo cargo esta bobina?"). */}
+      <Bloque titulo="Tiempos reales por semielaborado">
+        <TiemposPorSemi tareas={piezasDelPeriodo} />
+      </Bloque>
 
-      <DetalleTareas tareas={tareas} nombreOperario={nombreOperario} nombreMaquina={nombreMaquina} huecos={huecos} ventana={ventana} soloLectura={soloLectura} />
+      <Bloque titulo="Eficiencia por colaborador (activo vs parada)">
+        {efic.length === 0 ? <div className="empty">Sin datos.</div> : (
+          <Barras filas={efic.map((e) => ({
+            id: e.operarioId, label: nombreOperario(e.operarioId), sub: `parada ${fmtDur(e.parada)}`,
+            valor: e.eficiencia, color: colorKpi(e.eficiencia), texto: pct(e.eficiencia),
+          }))} />
+        )}
+      </Bloque>
 
-      {/* Pareto de demoras */}
-      <div className="section-title">Pareto de demoras</div>
-      <ParetoDemoras tareas={tareas} ventana={ventana} />
-
-      {/* Eficiencia por operario */}
-      <div className="section-title">Eficiencia por colaborador (activo vs parada)</div>
-      <div className="card">
-        {efic.length === 0 ? <div className="empty">Sin datos.</div> : efic.map((e) => (
-          <div key={e.operarioId} className="pareto-row">
-            <div className="pareto-lbl">{nombreOperario(e.operarioId)}</div>
-            <div className="pareto-bar-wrap">
-              <div className="pareto-bar" style={{ width: pct(e.eficiencia), background: barColor(e.eficiencia), color: '#fff' }}>
-                {pct(e.eficiencia)} activo
-              </div>
-            </div>
-            <div style={{ width: 90, textAlign: 'right' }} className="meta">parada {fmtDur(e.parada)}</div>
-          </div>
-        ))}
-      </div>
+      {/* v1.16: detalle por tarea con las 5 métricas canónicas, más el diagnóstico
+          (v1.68). Sirve para auditar una tarea puntual: arranca cerrado. */}
+      <Plegable titulo="Detalle por tarea (tabla completa, diagnóstico y no conformidades)">
+        <DiagnosticoTiempos tareas={tareas} nombreOperario={nombreOperario} />
+        <DetalleTareas tareas={tareas} nombreOperario={nombreOperario} nombreMaquina={nombreMaquina} huecos={huecos} ventana={ventana} soloLectura={soloLectura} />
+      </Plegable>
     </div>
   )
 }

@@ -190,8 +190,7 @@ export default function ConfiguracionEpp() {
         <div className="card" style={{ borderLeft: '5px solid var(--rojo)', marginTop: 10 }}>
           <strong style={{ color: 'var(--rojo)' }}>⛔ {rechazadas.length} cambio(s) de EPP no se pudieron subir al servidor</strong>
           <div className="meta">
-            En este equipo se ven, pero en los demás no. Lo más probable es que falte correr en Supabase el script
-            docs/supabase_epp_ajustes_v2.45.sql. Avisá a gerencia antes de seguir cargando.
+            En este equipo se ven, pero en los demás no. Avisá a sistemas antes de seguir cargando.
           </div>
         </div>
       )}
@@ -242,7 +241,7 @@ export default function ConfiguracionEpp() {
                             <td style={{ padding: '8px 6px' }}>
                               <strong>{d.nombre}</strong>
                               {d.origen !== 'catalogo' && (
-                                <div className="meta" style={{ color: 'var(--azul-claro)' }}>
+                                <div className="meta" style={{ color: 'var(--azul-texto)' }}>
                                   ✎ {ORIGEN_EPP_LABEL[d.origen]}
                                   {r ? ` · ${r.actualizadoPor ?? '—'} ${fechaCorta(r.actualizadoEn)}` : ''}
                                 </div>

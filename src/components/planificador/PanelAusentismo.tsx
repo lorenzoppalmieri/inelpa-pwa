@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
@@ -177,7 +178,7 @@ export default function PanelAusentismo() {
     <>
       <div className="card">
         <div className="section-title">Marcar una ausencia</div>
-        <div className="meta" style={{ marginBottom: 12 }}>
+        <Ayuda>
           Por defecto se asume que todos vinieron en su horario normal. Acá se cargan
           las excepciones. Los días marcados <strong>dejan de contar</strong> para el
           tiempo real y las demoras de las tareas de esa persona — incluidas las que
@@ -188,7 +189,7 @@ export default function PanelAusentismo() {
           <br />
           Si alguien se retiró antes de hora, eso no va acá: lo marca el operario con
           la parada «Retiro».
-        </div>
+        </Ayuda>
 
         <div className="form-grid">
           <div className="field">

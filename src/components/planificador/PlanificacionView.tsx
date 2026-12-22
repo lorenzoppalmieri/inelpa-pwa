@@ -1,3 +1,4 @@
+import Ayuda from '../ui/Ayuda'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
@@ -181,9 +182,9 @@ function PanelFeriados() {
     <>
       <div className="card">
         <div className="section-title">Feriados / días no laborables</div>
-        <div className="meta" style={{ marginBottom: 12 }}>
+        <Ayuda>
           Marcá los días que la planta NO trabaja. El sistema deja de agendar tareas, no dibuja esos días en el Gantt y no los cuenta para los KPIs.
-        </div>
+        </Ayuda>
         <div className="form-grid">
           <div className="field">
             <label>Fecha *</label>
@@ -1235,7 +1236,7 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
             <div className="tarea-of">
               {nroOrdenDe.get(t.ordenId)}
               {/* v2.69: de qué transformador sale esta OF (trazabilidad del MRP de SAP). */}
-              {ofPadreNro.get(t.ordenId) && <span className="meta" style={{ fontSize: '.8rem', fontWeight: 700, marginLeft: 8 }}>· de OF {ofPadreNro.get(t.ordenId)}</span>}
+              {ofPadreNro.get(t.ordenId) && <span className="meta" style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, marginLeft: 8 }}>· de OF {ofPadreNro.get(t.ordenId)}</span>}
             </div>
           )}
           <h3>{t.tipo === 'reparacion' ? '🔧 ' : ''}{t.modelo}{t.nroTransformador ? ` · ${t.nroTransformador}` : ''}{t.tipo === 'reparacion' && <span className="estado-chip" style={{ background: 'var(--reparacion)', color: '#fff', marginLeft: 8 }}>Reparación</span>}</h3>
@@ -1264,7 +1265,7 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
             {t.activaHoraRecuperacion ? <> · <strong style={{ color: 'var(--naranja)' }}>Hora recup. ON</strong></> : null}
             {t.estado === 'finalizada' ? <> · Neto <strong>{tiempoNetoMin(t)}m</strong></> : null}
             {datosBobinadoTxt(t.datosBobinado)
-              ? <> · <strong style={{ color: 'var(--azul-claro)' }}>{datosBobinadoTxt(t.datosBobinado)}</strong></>
+              ? <> · <strong style={{ color: 'var(--azul-texto)' }}>{datosBobinadoTxt(t.datosBobinado)}</strong></>
               : null}
           </div>
         </div>
@@ -1583,10 +1584,10 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
         </button>
       </div>
       {vistaTipo === 'reparacion' && (
-        <div className="meta" style={{ marginBottom: 10 }}>
+        <Ayuda>
           Control de reparaciones: no suman a la producción, a los objetivos ni a ningún KPI de la planta.
           Agrupá por colaborador para ver quién hizo cada una.
-        </div>
+        </Ayuda>
       )}
 
       {/* v2.07: mismo filtro de período que "Eficiencia / KPIs". Los selectores
@@ -1677,7 +1678,7 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
                         {extra && <div className="meta" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={extra}>{extra}</div>}
                       </div>
                       <div>{sectorById(t.sectorId).nombre}</div>
-                      <span style={{ fontWeight: 700, fontSize: '.78rem', padding: '2px 8px', borderRadius: 999, border: `1px solid ${color}`, color }}>
+                      <span style={{ fontWeight: 700, fontSize: 'var(--fs-xs)', padding: '2px 8px', borderRadius: 999, border: `1px solid ${color}`, color }}>
                         {LABEL_ESTADO[t.estado]}
                       </span>
                     </div>
@@ -1744,7 +1745,7 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
                     <button key={s} className="btn btn-primary confirmar-btn" disabled={!hayLinea || generandoPO !== null}
                       onClick={() => void crearPO(rutaPO, s)} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
                       <span>{sectorById(s).nombre}{s === sugerido ? ' (misma línea)' : ''}</span>
-                      <span style={{ fontSize: '.78rem', fontWeight: 600, opacity: .9 }}>
+                      <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, opacity: .9 }}>
                         {!hayLinea ? 'Sin línea activa cargada'
                           : conEstandar ? 'Tiempo estándar del histórico'
                           : '⚠ Sin estándar aprendido: se carga uno provisorio'}

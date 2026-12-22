@@ -49,7 +49,7 @@ export default function DiagnosticoOperario({ usuario, maquinaId, nombreMaquina 
   if (!abierto) {
     return (
       <div style={{ textAlign: 'center', marginTop: 18 }}>
-        <button className="btn" style={{ fontSize: '.8rem', opacity: 0.8 }} onClick={() => { setPuesta(estadoPuestaAlDia()); setAbierto(true) }}>
+        <button className="btn" style={{ fontSize: 'var(--fs-xs)', opacity: 0.8 }} onClick={() => { setPuesta(estadoPuestaAlDia()); setAbierto(true) }}>
           ¿No ves una tarea? Diagnóstico · {VERSION_APP}
         </button>
       </div>

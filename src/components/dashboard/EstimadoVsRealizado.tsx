@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import Ayuda from '../ui/Ayuda'
 import type { Tarea } from '../../types'
 import { esReparacion } from '../../types'
 import { metricasTarea, metricasTareaEnVentana, trabajoEnVentana, excedeTolerancia, TOLERANCIA_DESVIO, type VentanaKPI } from '../../lib/kpi'
@@ -29,6 +30,9 @@ import { metricasTarea, metricasTareaEnVentana, trabajoEnVentana, excedeToleranc
 // eso estos numeros coinciden por construccion con la tabla "Detalle por tarea"
 // y con el Gantt: no hay una segunda version de la cuenta viviendo aca.
 // ============================================================
+/** Se muestran los peores desvíos; el resto, con "Ver todos". */
+const TOPE = 8
+
 type Agrupar = 'maquina' | 'modelo'
 
 interface Fila {
@@ -70,6 +74,7 @@ export default function EstimadoVsRealizado({ tareas, nombreMaquina, huecos, ven
   ventana?: VentanaKPI
 }) {
   const [agrupar, setAgrupar] = useState<Agrupar>('maquina')
+  const [todas, setTodas] = useState(false)
 
   const filas = useMemo<Fila[]>(() => {
     const fin = tareas.filter((t) => t.estado === 'finalizada' && !esReparacion(t)
@@ -97,8 +102,10 @@ export default function EstimadoVsRealizado({ tareas, nombreMaquina, huecos, ven
   // Escala global (compara magnitudes entre filas y dentro de cada fila).
   const max = Math.max(1, ...filas.flatMap((f) => [f.estimado, f.neto]))
 
+  const visibles = todas ? filas : filas.slice(0, TOPE)
+
   return (
-    <div className="card">
+    <div>
       <div className="evr-head">
         <div className="seg">
           <button className={'seg-btn' + (agrupar === 'maquina' ? ' on' : '')} onClick={() => setAgrupar('maquina')}>Por máquina</button>
@@ -110,13 +117,13 @@ export default function EstimadoVsRealizado({ tareas, nombreMaquina, huecos, ven
           <span><i style={{ background: 'var(--rojo)' }} /> Neto &gt; est.</span>
         </div>
       </div>
-      <div className="meta" style={{ padding: '0 4px 8px' }}>
-        Neto = Tiempo Real − demoras justificadas. Tolerancia {Math.round(TOLERANCIA_DESVIO * 100)}% antes de marcar en rojo.
-      </div>
+      <Ayuda>
+        Neto = Tiempo Real − demoras justificadas. Tolerancia {Math.round(TOLERANCIA_DESVIO * 100)}% antes de marcar en rojo. Arriba van los peores desvíos.
+      </Ayuda>
 
       {filas.length === 0 ? (
         <div className="empty">Sin tareas finalizadas en el período.</div>
-      ) : filas.map((f) => {
+      ) : visibles.map((f) => {
         const d = desvio(f)
         const sobre = excedeTolerancia(f.neto, f.estimado)
         const detalle =
@@ -148,6 +155,11 @@ export default function EstimadoVsRealizado({ tareas, nombreMaquina, huecos, ven
           </div>
         )
       })}
+      {filas.length > TOPE && (
+        <button type="button" className="btn-chico no-print" onClick={() => setTodas((v) => !v)}>
+          {todas ? 'Ver menos' : `Ver los ${filas.length}`}
+        </button>
+      )}
     </div>
   )
 }
