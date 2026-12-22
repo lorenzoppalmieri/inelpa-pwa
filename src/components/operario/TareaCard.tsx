@@ -17,7 +17,7 @@ import VisorPlano from '../planos/VisorPlano'
 import { generarAvisoDesdeParada, esCausaMantenimiento } from '../../mantenimiento/avisos'
 import { noConformidadDesdeDefectoTarea, noConformidadDesdeParada, paradasCalidad } from '../../sgo/integraciones'
 import ChecklistCalidad, { type ResultadoChecklist } from '../../calidad/ChecklistCalidad'
-import { formularioParaTarea, idControlTarea, textoDefecto, type ControlCalidad } from '../../calidad/controles'
+import { CIRCUITO_ENCARGADO, MARCA_CIRCUITO, esDefectoDePlanilla, formularioParaTarea, idControlTarea, textoDefecto, type ControlCalidad } from '../../calidad/controles'
 import type { FormularioId } from '../../calidad/formularios'
 import { guardarControlCalidad } from '../../sync/syncEngine'
 import { ModalTarjetaOperario, useTarjetasBobina } from '../../calidad/TarjetaBobina'
@@ -246,7 +246,8 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
   }
 
   // v2.80: guarda la planilla y cierra la tarea con su resultado. Un "No" no
-  // frena: la tarea queda con defecto y abre la No Conformidad, como siempre.
+  // frena: la tarea queda con defecto y le llega al encargado, que decide qué
+  // puntos van a retrabajo (v2.85: ya no abre SGO solo).
   async function guardarChecklist(r: ResultadoChecklist) {
     if (!checklist) return
     const ahoraISO = new Date().toISOString()
@@ -259,7 +260,7 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
       formulario: r.formulario.id, rit: r.formulario.rit, version: r.formulario.version,
       tareaId: tarea.id, sectorId: tarea.sectorId, linea: sector.linea,
       modelo: tarea.modelo, nroSerie: tarea.nroTransformador || undefined, ot: orden?.nroOrden,
-      respuestas: r.respuestas, datos: r.datos, resultado: r.resultado, itemsNo: r.noItems.length,
+      respuestas: r.respuestas, datos: { ...r.datos, [MARCA_CIRCUITO]: CIRCUITO_ENCARGADO }, resultado: r.resultado, itemsNo: r.noItems.length,
       completadoPor: firma, completadoEn: ahoraISO, actualizado: ahoraISO,
     }
     await guardarControlCalidad(c)
@@ -283,7 +284,10 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
       datosBobinado: datosBobinado ?? tarea.datosBobinado,
     }
     await guardarTarea(tareaFinalizada)
-    if (!ok) void noConformidadDesdeDefectoTarea(tareaFinalizada, usuario?.usuario ?? 'produccion')
+    // v2.85: acá estaba el disparo automático a SGO. Si el defecto salió de una
+    // planilla lo decide el encargado; el automático queda solo para los sectores
+    // sin planilla ("¿la pieza está OK?"), que no tienen ese paso.
+    if (!ok && !esDefectoDePlanilla(defecto)) void noConformidadDesdeDefectoTarea(tareaFinalizada, usuario?.usuario ?? 'produccion')
 
     // v1.37: PUENTE A LABORATORIO. Al finalizar una tarea de Montaje PO, el trafo
     // está terminado -> se crea automáticamente una tarea de ensayo (una sola vez).

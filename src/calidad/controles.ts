@@ -15,13 +15,31 @@ import { formularioPorId, itemsDe, type FormularioCalidad, type FormularioId, ty
 // El control final son DOS filas (una por columna) y no una: si fueran la misma
 // fila, el que guarda con una copia vieja le borraría la columna al otro.
 //
-// Un "No" no frena nada (decisión de Lorenzo): la tarea finaliza con defecto,
-// le llega al encargado y abre la No Conformidad de SGO como siempre.
+// Un "No" no frena nada (decisión de Lorenzo): la tarea finaliza con defecto y
+// le llega al encargado. v2.85: ya NO abre SGO solo; el encargado decide punto
+// por punto cuáles van a retrabajo.
 // Los controles de Herrería llevan firma del encargado: quedan "por validar".
 // ============================================================
 
 export type RespuestaItem = 'ok' | 'no' | 'na'
-export interface RespuestaCalidad { r: RespuestaItem; obs?: string }
+/** v2.85: qué decidió el encargado sobre un punto en No. */
+export type DecisionNo = 'retrabajo' | 'observacion'
+export interface RespuestaCalidad {
+  /** 'na' = No aplica: no es OK ni defecto, y nunca va a retrabajo. */
+  r: RespuestaItem
+  obs?: string
+  dec?: DecisionNo
+  /** Aclaración del encargado ("se corrigió en el momento"). */
+  decObs?: string
+}
+
+// v2.85 — Un No ya no abre SGO solo: lo decide el encargado. Los controles
+// hechos con este circuito llevan esta marca en `datos`. Los que no la tienen
+// son anteriores: su expediente de SGO ya se abrió automáticamente, así que al
+// mandarlos a retrabajo no hay que abrir otro.
+export const MARCA_CIRCUITO = 'circuito_no'
+export const CIRCUITO_ENCARGADO = 'encargado'
+export const decideElEncargado = (c?: Pick<ControlCalidad, 'datos'>): boolean => c?.datos[MARCA_CIRCUITO] === CIRCUITO_ENCARGADO
 export type EtapaFinal = 'montaje' | 'pt'
 
 export interface ControlCalidad {
@@ -119,6 +137,8 @@ export function respuestaEfectiva(
   respuestas: Record<string, RespuestaCalidad>,
   datos: Record<string, string>,
 ): RespuestaItem | undefined {
+  // "No aplica" vale para cualquier punto, también para los que se miden.
+  if (respuestas[item.cod]?.r === 'na') return 'na'
   if (item.medicion) {
     const v = numero(datos[item.medicion.campo])
     if (v === undefined) return undefined
@@ -135,7 +155,13 @@ export function faltantes(
   datos: Record<string, string>,
 ): string[] {
   const out: string[] = []
-  for (const c of f.campos) if (c.obligatorio && !datos[c.key]?.trim()) out.push(c.etiqueta)
+  // Si ninguna medición aplica, no hay instrumento que declarar.
+  const medibles = itemsDe(f).filter((it) => it.medicion)
+  const sinMediciones = medibles.length > 0 && medibles.every((it) => respuestas[it.cod]?.r === 'na')
+  for (const c of f.campos) {
+    if (c.key === 'instrumento' && sinMediciones) continue
+    if (c.obligatorio && !datos[c.key]?.trim()) out.push(c.etiqueta)
+  }
   for (const it of itemsDe(f)) {
     const r = respuestaEfectiva(it, respuestas, datos)
     if (!r) { out.push(it.medicion ? `${it.cod} (valor medido)` : it.cod); continue }
@@ -170,6 +196,11 @@ export function textoDefecto(f: FormularioCalidad, noItems: ItemNo[]): string | 
   return `Control de calidad (${f.rit}): ${lista}`
 }
 
+/** ¿El defecto de la tarea salió de una planilla? (esos los decide el encargado) */
+export function esDefectoDePlanilla(defecto?: string): boolean {
+  return /^Control de calidad \(R\.I\.T\./.test(defecto ?? '')
+}
+
 /** Guarda las respuestas de los puntos medibles ya resueltas (para el registro). */
 export function respuestasFinales(
   f: FormularioCalidad,
@@ -186,9 +217,35 @@ export function respuestasFinales(
   return out
 }
 
-/** ¿Le falta la firma del encargado? Mandarla a retrabajo también la resuelve. */
+/** ¿Fue a retrabajo ESTE control? (si la tarea se reabrió y se volvió a
+ *  completar la planilla, el retrabajo anterior ya no cuenta) */
+export function enRetrabajo(c: ControlCalidad): boolean {
+  return !!c.retrabajoEn && (!c.completadoEn || Date.parse(c.retrabajoEn) >= Date.parse(c.completadoEn))
+}
+
+/**
+ * ¿Espera al encargado?
+ * - Planillas que llevan su firma (Herrería, Lavado/Pintura): siempre.
+ * - v2.85: las demás (Montaje PA/PO), solo si tienen algún No: como ya no se
+ *   abre SGO solo, alguien tiene que decidir qué se hace con esos puntos.
+ */
 export function porValidar(c: ControlCalidad): boolean {
-  return !!formularioPorId(c.formulario)?.requiereValidacion && !c.validadoEn && !c.retrabajoEn
+  const f = formularioPorId(c.formulario)
+  if (!f || c.validadoEn || enRetrabajo(c)) return false
+  return f.requiereValidacion || (!c.etapa && c.itemsNo > 0 && decideElEncargado(c))
+}
+
+/** Aplica las decisiones del encargado sobre los puntos en No. */
+export function aplicarDecisiones(
+  respuestas: Record<string, RespuestaCalidad>,
+  decisiones: Record<string, { dec?: DecisionNo; decObs?: string }>,
+): Record<string, RespuestaCalidad> {
+  return Object.fromEntries(Object.entries(respuestas).map(([cod, r]) => {
+    const d = decisiones[cod]
+    if (r.r !== 'no' || !d?.dec) return [cod, r]
+    const decObs = d.decObs?.trim()
+    return [cod, { ...r, dec: d.dec, ...(decObs ? { decObs } : {}) }]
+  }))
 }
 
 // ------------------------------------------------------------

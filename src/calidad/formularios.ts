@@ -10,8 +10,8 @@
 // Si cambia una planilla, se cambia ACÁ (con su versión): los controles ya
 // hechos guardan el código RIT y la versión con la que se completaron.
 //
-// Cada punto se responde OK / No (y "No aplica" solo en los que la planilla
-// condiciona: "Llenado integral", "Con tanque", "en caso de que lleve").
+// Cada punto se responde OK / No / N/A (v2.85: "No aplica" vale para todos los
+// puntos de todas las planillas, porque depende del modelo de trafo).
 // ============================================================
 
 export type FormularioId =
@@ -35,7 +35,6 @@ export interface ItemCalidad {
   texto: string
   /** Agrupador de la planilla ("Baja tensión", "Llenado Integral"...). */
   grupo?: string
-  admiteNA?: boolean
   medicion?: MedicionItem
 }
 
@@ -97,12 +96,12 @@ export const FORMULARIOS_CALIDAD: Record<FormularioId, FormularioCalidad> = {
         { cod: '4.1.5', texto: 'Ubicación Cáncamo.' },
         { cod: '4.1.6', texto: 'Ubicación Soporte L.' },
         { cod: '4.1.7', texto: 'Ubicación Conector de maza.' },
-        { cod: '4.1.8 a', texto: 'Ubicación Niple - Válvula sobrepresión.', grupo: 'Llenado Integral', admiteNA: true },
-        { cod: '4.1.8 b', texto: 'Ubicación Caño de llenado.', grupo: 'Llenado Integral', admiteNA: true },
-        { cod: '4.1.9 a', texto: 'Ubicación y alineación Visores.', grupo: 'Con tanque', admiteNA: true },
-        { cod: '4.1.9 b', texto: 'Ubicación y alineación Caño de descarga.', grupo: 'Con tanque', admiteNA: true },
-        { cod: '4.1.9 c', texto: 'Ubicación y alineación Soporte.', grupo: 'Con tanque', admiteNA: true },
-        { cod: '4.1.9 d', texto: 'Cantidad Soporte.', grupo: 'Con tanque', admiteNA: true },
+        { cod: '4.1.8 a', texto: 'Ubicación Niple - Válvula sobrepresión.', grupo: 'Llenado Integral' },
+        { cod: '4.1.8 b', texto: 'Ubicación Caño de llenado.', grupo: 'Llenado Integral' },
+        { cod: '4.1.9 a', texto: 'Ubicación y alineación Visores.', grupo: 'Con tanque' },
+        { cod: '4.1.9 b', texto: 'Ubicación y alineación Caño de descarga.', grupo: 'Con tanque' },
+        { cod: '4.1.9 c', texto: 'Ubicación y alineación Soporte.', grupo: 'Con tanque' },
+        { cod: '4.1.9 d', texto: 'Cantidad Soporte.', grupo: 'Con tanque' },
         { cod: '4.1.10 a', texto: 'Ubicación Media arandela.' },
         { cod: '4.1.10 b', texto: 'Cantidad Media arandela.' },
         { cod: '4.1.11', texto: 'Ubicación Identificación de fases.' },
@@ -209,7 +208,7 @@ export const FORMULARIOS_CALIDAD: Record<FormularioId, FormularioCalidad> = {
         { cod: '4.1.10 c', texto: 'Ubicación de la aislación entre el núcleo y pata' },
         { cod: '4.1.11 a', texto: 'Chapa maza: tamaño y espesor' },
         { cod: '4.1.11 b', texto: 'Chapa maza: ubicación en el núcleo' },
-        { cod: '4.1.11 c', texto: 'Chapa maza: Aislación (en caso de que lleve)', admiteNA: true },
+        { cod: '4.1.11 c', texto: 'Chapa maza: Aislación (en caso de que lleve)' },
         { cod: '4.1.12', texto: 'Control de relación final' },
       ],
     }],
@@ -305,7 +304,7 @@ export const FORMULARIOS_CALIDAD: Record<FormularioId, FormularioCalidad> = {
         { cod: '4.1.14', texto: 'Distancia principio/final/derivación al prensayugo' },
         { cod: '4.1.15 a', texto: 'Chapa maza: tamaño y espesor' },
         { cod: '4.1.15 b', texto: 'Chapa maza: ubicación en el núcleo' },
-        { cod: '4.1.15 c', texto: 'Chapa maza: Aislación (en caso de que lleve)', admiteNA: true },
+        { cod: '4.1.15 c', texto: 'Chapa maza: Aislación (en caso de que lleve)' },
         { cod: '4.1.16', texto: 'Control de relación final' },
       ],
     }],

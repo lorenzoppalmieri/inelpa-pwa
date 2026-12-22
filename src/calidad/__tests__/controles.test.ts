@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { FORMULARIOS_CALIDAD, itemsDe } from '../formularios'
 import {
-  controlCalidadFromRow, controlCalidadToRow, faltantes, formularioParaTarea, idControlFinal, idControlTarea,
-  numero, porValidar, resumenControl, respuestasFinales, textoDefecto, type ControlCalidad, type RespuestaCalidad,
+  aplicarDecisiones, controlCalidadFromRow, controlCalidadToRow, faltantes, formularioParaTarea, idControlFinal, idControlTarea,
+  numero, porValidar, enRetrabajo, esDefectoDePlanilla, resumenControl, respuestasFinales, textoDefecto, type ControlCalidad, type RespuestaCalidad,
 } from '../controles'
 
 // v2.80 — Controles de calidad (planillas RIT 8.5.1 en digital).
@@ -79,11 +79,26 @@ describe('completar y evaluar', () => {
     expect(textoDefecto(enc, res.noItems)).toMatch(/R\.I\.T\. 8\.5\.1\/23.*4\.2\.3 Posición del conmutador — conmutador girado/)
   })
 
-  it('No aplica solo donde la planilla lo permite y no cuenta como No', () => {
-    const tapa = FORMULARIOS_CALIDAD.herr_tapa_tanque
-    const r = { ...todoOk('herr_tapa_tanque'), '4.1.9 a': { r: 'na' as const } }
-    expect(resumenControl(tapa, r, {}).resultado).toBe('ok')
-    expect(itemsDe(tapa).filter((i) => i.admiteNA).map((i) => i.cod)).toEqual(['4.1.8 a', '4.1.8 b', '4.1.9 a', '4.1.9 b', '4.1.9 c', '4.1.9 d'])
+  it('v2.85: N/A vale en TODOS los puntos de TODAS las planillas y nunca es defecto', () => {
+    for (const f of Object.values(FORMULARIOS_CALIDAD)) {
+      const na = Object.fromEntries(itemsDe(f).map((i) => [i.cod, { r: 'na' as const }]))
+      const datos = Object.fromEntries(f.campos.filter((c) => c.obligatorio && c.key !== 'instrumento').map((c) => [c.key, 'x']))
+      expect(faltantes(f, na, datos), f.id).toEqual([])
+      const res = resumenControl(f, na, datos)
+      expect(res.resultado, f.id).toBe('ok')
+      expect(res.noItems, f.id).toEqual([])
+      expect(textoDefecto(f, res.noItems)).toBeUndefined()
+      expect(respuestasFinales(f, na, datos)[itemsDe(f)[0].cod]).toEqual({ r: 'na' })
+    }
+  })
+
+  it('v2.85: con N/A y No mezclados, el defecto lista solo los No', () => {
+    const r = { ...todoOk('enc_dist'), '4.2.1': { r: 'na' as const }, '4.2.3': { r: 'no' as const, obs: 'girado' } }
+    const res = resumenControl(enc, r, {})
+    expect(res.noItems.map((n) => n.cod)).toEqual(['4.2.3'])
+    expect(esDefectoDePlanilla(textoDefecto(enc, res.noItems))).toBe(true)
+    expect(esDefectoDePlanilla('Capa irregular en AT')).toBe(false)
+    expect(esDefectoDePlanilla(undefined)).toBe(false)
   })
 
   it('espesores de pintura: el OK/No sale de la tolerancia', () => {
@@ -114,6 +129,28 @@ describe('firma del encargado y fila de la base', () => {
     expect(porValidar(c)).toBe(true)
     expect(porValidar({ ...c, validadoEn: '2026-12-15T13:00:00.000Z' })).toBe(false)
     expect(porValidar({ ...c, formulario: 'pa_dist' })).toBe(false)
+  })
+  it('v2.85: Montaje espera al encargado solo si tiene algún No del circuito nuevo', () => {
+    const m: ControlCalidad = { ...c, formulario: 'pa_rural', resultado: 'con_no', itemsNo: 2 }
+    expect(porValidar(m)).toBe(false) // anterior: SGO ya se abrió solo
+    const nuevo = { ...m, datos: { circuito_no: 'encargado' } }
+    expect(porValidar(nuevo)).toBe(true)
+    expect(porValidar({ ...nuevo, itemsNo: 0 })).toBe(false)
+    expect(porValidar({ ...nuevo, validadoEn: '2026-12-23T10:00:00.000Z' })).toBe(false)
+  })
+  it('v2.85: si la planilla se rehace después de un retrabajo, vuelve a quedar pendiente', () => {
+    expect(enRetrabajo({ ...c, retrabajoEn: '2026-12-15T13:00:00+00:00' })).toBe(true)
+    expect(enRetrabajo({ ...c, retrabajoEn: '2026-12-15T11:00:00+00:00' })).toBe(false)
+  })
+  it('v2.85: la decisión del encargado queda por punto, solo en los No', () => {
+    const r = { a: { r: 'no' as const, obs: 'poros' }, b: { r: 'no' as const, obs: 'no lleva' }, c: { r: 'na' as const }, d: { r: 'ok' as const } }
+    const out = aplicarDecisiones(r, { a: { dec: 'retrabajo' }, b: { dec: 'observacion', decObs: ' no aplica ' }, c: { dec: 'retrabajo' }, d: { dec: 'retrabajo' } })
+    expect(out).toEqual({
+      a: { r: 'no', obs: 'poros', dec: 'retrabajo' }, b: { r: 'no', obs: 'no lleva', dec: 'observacion', decObs: 'no aplica' },
+      c: { r: 'na' }, d: { r: 'ok' },
+    })
+    const fila = { ...c, respuestas: out }
+    expect(controlCalidadFromRow(controlCalidadToRow(fila))).toEqual(fila)
   })
   it('ida y vuelta a la fila de Supabase sin perder nada', () => {
     expect(controlCalidadFromRow(controlCalidadToRow(c))).toEqual(c)

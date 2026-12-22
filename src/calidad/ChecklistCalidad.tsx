@@ -8,8 +8,9 @@ import {
 // ============================================================
 // v2.80 — LA PLANILLA EN LA TABLET.
 //
-// Misma planilla que en papel: cada punto se marca OK o No (y "No aplica" solo
-// donde la planilla lo condiciona). Un "No" pide una observación corta. Los
+// Misma planilla que en papel: cada punto se marca OK, No o N/A (v2.85: "No
+// aplica" está en TODOS los puntos; hay modelos que no llevan ese componente y
+// se marcaban como No). Un "No" pide una observación corta. Los
 // espesores de pintura se miden: el OK/No sale solo del valor contra la
 // tolerancia.
 //
@@ -28,7 +29,7 @@ export interface ResultadoChecklist {
 const BOTONES: { r: RespuestaItem; label: string; on: string; fg: string }[] = [
   { r: 'ok', label: 'OK', on: 'var(--estado-fin)', fg: '#05230f' },
   { r: 'no', label: 'No', on: 'var(--rojo)', fg: '#fff' },
-  { r: 'na', label: 'No aplica', on: 'var(--texto-tenue)', fg: '#fff' },
+  { r: 'na', label: 'N/A', on: '#64748b', fg: '#fff' },
 ]
 
 export default function ChecklistCalidad({
@@ -60,6 +61,8 @@ export default function ChecklistCalidad({
 
   function marcar(it: ItemCalidad, r: RespuestaItem) {
     if (soloLectura) return
+    // Un punto medible en N/A no lleva valor.
+    if (r === 'na' && it.medicion) setDatos((d) => { const n = { ...d }; delete n[it.medicion!.campo]; return n })
     setRespuestas((prev) => {
       const actual = prev[it.cod]
       // Tocar de nuevo la misma opción la desmarca (por si fue sin querer).
@@ -124,19 +127,24 @@ export default function ChecklistCalidad({
           {it.medicion ? (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <input className="input" inputMode="decimal" style={{ width: 110, minHeight: 44, fontWeight: 800, textAlign: 'center' }}
-                placeholder="medido" value={datos[it.medicion.campo] ?? ''} disabled={soloLectura}
+                placeholder="medido" value={datos[it.medicion.campo] ?? ''} disabled={soloLectura || r === 'na'}
                 onChange={(e) => setDatos((d) => ({ ...d, [it.medicion!.campo]: e.target.value }))} />
               <span className="meta">{it.medicion.unidad}</span>
-              {r && <span className="estado-chip" style={{ background: r === 'ok' ? 'var(--estado-fin)' : 'var(--rojo)', color: r === 'ok' ? '#05230f' : '#fff' }}>{r === 'ok' ? 'OK' : 'Fuera de tolerancia'}</span>}
+              {r && r !== 'na' && <span className="estado-chip" style={{ background: r === 'ok' ? 'var(--estado-fin)' : 'var(--rojo)', color: r === 'ok' ? '#05230f' : '#fff' }}>{r === 'ok' ? 'OK' : 'Fuera de tolerancia'}</span>}
+              <button type="button" disabled={soloLectura} onClick={() => marcar(it, 'na')} title="No aplica a este modelo"
+                style={{
+                  minWidth: 64, minHeight: 44, borderRadius: 10, cursor: 'pointer', fontWeight: 800, fontSize: '.95rem', fontFamily: 'inherit',
+                  border: `2px solid ${r === 'na' ? '#64748b' : 'var(--borde)'}`, background: r === 'na' ? '#64748b' : 'transparent', color: r === 'na' ? '#fff' : 'var(--texto)',
+                }}>N/A</button>
             </div>
           ) : (
             <div style={{ display: 'flex', gap: 6 }}>
-              {BOTONES.filter((b) => b.r !== 'na' || it.admiteNA).map((b) => {
+              {BOTONES.map((b) => {
                 const on = r === b.r
                 return (
-                  <button key={b.r} type="button" disabled={soloLectura} onClick={() => marcar(it, b.r)}
+                  <button key={b.r} type="button" title={b.r === 'na' ? 'No aplica a este modelo' : undefined} disabled={soloLectura} onClick={() => marcar(it, b.r)}
                     style={{
-                      minWidth: b.r === 'na' ? 92 : 64, minHeight: 44, borderRadius: 10, cursor: 'pointer', fontWeight: 800,
+                      minWidth: 64, minHeight: 44, borderRadius: 10, cursor: 'pointer', fontWeight: 800,
                       fontSize: '.95rem', fontFamily: 'inherit',
                       border: `2px solid ${on ? b.on : 'var(--borde)'}`, background: on ? b.on : 'transparent', color: on ? b.fg : 'var(--texto)',
                     }}>
@@ -150,6 +158,11 @@ export default function ChecklistCalidad({
             <input className="input" style={{ flexBasis: '100%', borderColor: respuestas[it.cod]?.obs?.trim() ? undefined : 'var(--rojo)' }}
               placeholder="¿Qué encontraste? (obligatorio)" value={respuestas[it.cod]?.obs ?? ''} disabled={soloLectura}
               onChange={(e) => obs(it.cod, e.target.value)} />
+          )}
+          {r === 'no' && respuestas[it.cod]?.dec && (
+            <div className="meta" style={{ flexBasis: '100%', fontWeight: 700, color: respuestas[it.cod].dec === 'retrabajo' ? 'var(--naranja)' : undefined }}>
+              Encargado: {respuestas[it.cod].dec === 'retrabajo' ? 'mandado a retrabajo' : 'solo observación'}{respuestas[it.cod].decObs ? ` — ${respuestas[it.cod].decObs}` : ''}
+            </div>
           )}
         </div>
       </div>
@@ -189,7 +202,8 @@ export default function ChecklistCalidad({
           {!soloLectura && (
             <div className="meta" style={{ marginBottom: 8 }}>
               {respondidos} de {total} puntos
-              {resumen && resumen.noItems.length > 0 && <strong style={{ color: 'var(--rojo)' }}> · {resumen.noItems.length} en No (queda registrado como defecto)</strong>}
+              {resumen && resumen.noItems.length > 0 && <strong style={{ color: 'var(--rojo)' }}> · {resumen.noItems.length} en No (los revisa el encargado)</strong>}
+              {!resumen?.noItems.length ? null : <span> · si el modelo no lleva ese componente, marcá N/A</span>}
               {falta.length > 0 && <span> · falta: {falta.slice(0, 4).join(', ')}{falta.length > 4 ? ` y ${falta.length - 4} más` : ''}</span>}
             </div>
           )}
