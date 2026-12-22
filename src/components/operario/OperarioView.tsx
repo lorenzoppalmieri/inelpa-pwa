@@ -8,6 +8,9 @@ import type { EstadoTarea, Tarea, CausaParada } from '../../types'
 import { sectorById, TIPO_ESTACION_LABEL, maquinaSirveSector, esSectorBobinado, causaLabel, areaDemora, compararFifo } from '../../types'
 import { guardarTarea } from '../../sync/syncEngine'
 import TareaCard from './TareaCard'
+import { useTarjetasBobina } from '../../calidad/TarjetaBobina'
+import { pideTarjeta, tarjetasDeTarea } from '../../calidad/bobinas'
+import { cantidadTarea } from '../../lib/saldoOF'
 import DiagnosticoOperario from './DiagnosticoOperario'
 import MensajesInbox, { useMensajesNoLeidos } from '../mensajes/MensajesInbox'
 // v2.17: se fueron los imports de ModalParada, avisos de mantenimiento y NC de
@@ -26,6 +29,8 @@ const FILTROS: { id: 'activas' | 'pendientes' | 'finalizadas'; label: string }[]
 function lsKey(uid: string) { return `inelpa_maquina_${uid}` }
 
 export default function OperarioView() {
+  // v2.84: tarjetas de Identificación de bobina (para avisar las que faltan).
+  const tarjetasBobina = useTarjetasBobina()
   const { usuario } = useAuth()
   const semana = isoWeek(new Date())
 
@@ -298,6 +303,16 @@ export default function OperarioView() {
         </div>
         <button className="btn" onClick={cambiar}>Cambiar estación</button>
       </div>
+
+      {/* v2.84: tarjetas de bobina sin completar (la tarea ya está finalizada). */}
+      {(() => {
+        const faltan = tareas.filter((t) => pideTarjeta(t) && tarjetasDeTarea(tarjetasBobina, t).length < cantidadTarea(t)).length
+        return faltan > 0 ? (
+          <button className="btn btn-bloque" style={{ marginBottom: 12, borderLeft: '5px solid var(--naranja)', justifyContent: 'flex-start' }} onClick={() => setFiltro('finalizadas')}>
+            ⚠ Tenés {faltan} tarea{faltan === 1 ? '' : 's'} con la tarjeta de Identificación de bobina sin completar · ver Finalizadas
+          </button>
+        ) : null
+      })()}
 
       {/* v1.18: Montaje PA/PO -> pausar / reanudar TODA la estación de una vez.
           v2.17: SOLO almuerzo, sin selector de causa (ver pausarEstacion). El

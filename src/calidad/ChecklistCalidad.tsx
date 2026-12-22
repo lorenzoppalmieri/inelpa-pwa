@@ -35,7 +35,7 @@ export default function ChecklistCalidad({
   formularioId, elegirHerreria = false, encabezado, quien, inicial, textoGuardar, soloLectura = false,
   onGuardar, onCancelar,
 }: {
-  formularioId?: FormularioId
+  formularioId?: FormularioId | 'ident_bobina'
   /** Soldadura Distribución con pieza no identificada: primero se elige tapa/tanque o cuba. */
   elegirHerreria?: boolean
   encabezado?: ReactNode
@@ -47,7 +47,7 @@ export default function ChecklistCalidad({
   onGuardar?: (r: ResultadoChecklist) => void | Promise<void>
   onCancelar: () => void
 }) {
-  const [elegido, setElegido] = useState<FormularioId | undefined>(formularioId)
+  const [elegido, setElegido] = useState<FormularioId | undefined>(formularioId === 'ident_bobina' ? undefined : formularioId)
   const [respuestas, setRespuestas] = useState<Record<string, RespuestaCalidad>>(inicial?.respuestas ?? {})
   const [datos, setDatos] = useState<Record<string, string>>(inicial?.datos ?? {})
   const [guardando, setGuardando] = useState(false)
