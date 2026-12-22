@@ -3,7 +3,7 @@ import { db } from '../db/dexie'
 import { guardarControlCalidad, guardarTarea } from '../sync/syncEngine'
 import { noConformidadDesdeRetrabajoEncargado } from '../sgo/integraciones'
 import { armarTareaRetrabajo, type AsignacionRetrabajo } from './retrabajo'
-import type { ControlCalidad } from './controles'
+import { decideElEncargado, idControlTarea, type ControlCalidad } from './controles'
 
 /**
  * v2.82 — Crea el retrabajo (tarea de reparación + SGO + marca en la planilla).
@@ -30,11 +30,13 @@ export async function crearRetrabajo(p: {
       actualizado: ahora,
     })
   }
-  // Si el operario ya la había marcado con defecto, el expediente de SGO ya se
-  // abrió en ese momento. El encargado no puede LEER los eventos de SGO (RLS:
+  // Si el defecto se abrió solo en SGO al finalizar (planillas anteriores a la
+  // v2.85, o sectores sin planilla), el expediente ya existe. El encargado no puede LEER los eventos de SGO (RLS:
   // solo SGO y planificación), así que no podría ver que ya existe: se evita
   // el duplicado acá.
-  if (p.origen.calidadOk !== false) {
+  const planilla = p.control ?? await db.controlesCalidad.get(idControlTarea(p.origen.id))
+  const yaAbierto = p.origen.calidadOk === false && !decideElEncargado(planilla)
+  if (!yaAbierto) {
     void noConformidadDesdeRetrabajoEncargado(p.origen, motivo, p.usuario, p.sectorDeteccion)
   }
   return tarea

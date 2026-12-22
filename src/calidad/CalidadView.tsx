@@ -11,7 +11,8 @@ import { PERIODOS_HISTORIAL, rangoReporte, enRango, type PeriodoReporte } from '
 import ChecklistCalidad, { type ResultadoChecklist } from './ChecklistCalidad'
 import { FORMULARIOS_CALIDAD, formularioPorId, itemsDe, type FormularioId } from './formularios'
 import {
-  ETAPA_FINAL_LABEL, formularioFinal, idControlFinal, idControlTarea, porValidar, type ControlCalidad,
+  ETAPA_FINAL_LABEL, formularioFinal, idControlFinal, idControlTarea, porValidar,
+  aplicarDecisiones, enRetrabajo, type ControlCalidad, type DecisionNo,
 } from './controles'
 import ModalRetrabajo from './ModalRetrabajo'
 import { motivoDesdeNoItems, SECTORES_CON_RETRABAJO } from './retrabajo'
@@ -22,6 +23,9 @@ import { cantidadTarea } from '../lib/saldoOF'
 // ============================================================
 // v2.80 — CALIDAD (encargados y planificación).
 //
+//  · v2.85: un No del colaborador ya no abre SGO solo. Al validar, el encargado
+//    decide punto por punto si va a retrabajo o queda solo como observación.
+//    Las planillas de Montaje entran en "Por validar" solo si tienen algún No.
 //  · Por validar: los controles de Herrería y de Lavado/Pintura llevan la
 //    firma del Encargado de Herrería. Acá los revisa y los firma.
 //  · Control final: la hoja 2 de Montaje, por trafo. Columna del Encargado de
@@ -43,9 +47,11 @@ export const INICIO_CONTROL_FINAL = '2026-12-15'
 type Sub = 'validar' | 'final' | 'registro' | 'piezas' | 'bobinas'
 type PeriodoPiezas = '7d' | 'mes_actual' | 'mes_anterior'
 
+const nNA = (c: ControlCalidad) => Object.values(c.respuestas).filter((x) => x.r === 'na').length
+
 const chipResultado = (c: ControlCalidad) => (
   <span className="estado-chip" style={{ background: c.resultado === 'ok' ? 'var(--estado-fin)' : 'var(--rojo)', color: c.resultado === 'ok' ? '#05230f' : '#fff' }}>
-    {c.resultado === 'ok' ? 'Todo OK' : `${c.itemsNo} en No`}
+    {c.resultado === 'ok' ? 'Todo OK' : `${c.itemsNo} en No`}{nNA(c) ? ` · ${nNA(c)} N/A` : ''}
   </span>
 )
 
@@ -55,12 +61,12 @@ export function nombreFormulario(c: ControlCalidad): string {
   return c.etapa ? `${base} · ${ETAPA_FINAL_LABEL[c.etapa]}` : base
 }
 
-/** Los puntos en No de un control, con su observación. */
+/** Los puntos en No de un control, con su observación (los N/A no entran). */
 export function listaNo(c: ControlCalidad) {
   const f = formularioPorId(c.formulario)
   if (!f) return []
   return itemsDe(f).filter((it) => c.respuestas[it.cod]?.r === 'no')
-    .map((it) => ({ cod: it.cod, texto: it.texto, obs: c.respuestas[it.cod]?.obs ?? (it.medicion ? `medido ${c.datos[it.medicion.campo] ?? '—'} ${it.medicion.unidad}` : undefined) }))
+    .map((it) => ({ cod: it.cod, texto: it.texto, obs: c.respuestas[it.cod]?.obs ?? (it.medicion ? `medido ${c.datos[it.medicion.campo] ?? '—'} ${it.medicion.unidad}` : undefined), dec: c.respuestas[it.cod]?.dec, decObs: c.respuestas[it.cod]?.decObs }))
 }
 
 export default function CalidadView() {
@@ -72,7 +78,7 @@ export default function CalidadView() {
 
   const [sub, setSub] = useState<Sub>('validar')
   const [viendo, setViendo] = useState<ControlCalidad | null>(null)
-  const [validando, setValidando] = useState<{ id: string; obs: string } | null>(null)
+  const [validando, setValidando] = useState<{ id: string; obs: string; dec: Record<string, { dec?: DecisionNo; decObs?: string }> } | null>(null)
   const [haciendoFinal, setHaciendoFinal] = useState<TareaLaboratorio | null>(null)
   const [periodo, setPeriodo] = useState<PeriodoReporte>('mes_actual')
   const [buscar, setBuscar] = useState('')
@@ -163,16 +169,38 @@ export default function CalidadView() {
     .filter((t) => tarjetasDeTarea(controles, t).length < cantidadTarea(t))
     .sort((a, b) => ((a.finReal ?? '') < (b.finReal ?? '') ? 1 : -1)), [tareas, controles, usuario])
 
+  /** Motivo sugerido: nunca los puntos que el encargado dejó en observación. */
+  const motivoDe = (c: ControlCalidad) => motivoDesdeNoItems(listaNo(c).filter((n) => n.dec !== 'observacion'))
+  const abrirValidacion = (c: ControlCalidad) => setValidando({ id: c.id, obs: '', dec: {} })
+  function decidir(cod: string, d: { dec?: DecisionNo; decObs?: string }) {
+    setValidando((v) => (v ? { ...v, dec: { ...v.dec, [cod]: { ...v.dec[cod], ...d } } } : v))
+  }
+
   function pedirRetrabajoDeControl(c: ControlCalidad) {
     const origen = c.tareaId ? tareaPorId.get(c.tareaId) : undefined
     if (!origen) { setMsg('No encuentro la tarea de esta planilla en este equipo; buscala en "Piezas terminadas".'); return }
-    setRetrabajo({ origen, control: c, motivo: motivoDesdeNoItems(listaNo(c)) })
+    setRetrabajo({ origen, control: c, motivo: motivoDe(c) })
   }
 
   async function validar(c: ControlCalidad) {
     if (!validando || validando.id !== c.id) return
+    const nos = listaNo(c)
+    if (nos.some((n) => !validando.dec[n.cod]?.dec)) return
     const ahora = new Date().toISOString()
-    await guardarControlCalidad({ ...c, validadoPor: usuario?.usuario, validadoEn: ahora, obsEncargado: validando.obs.trim() || undefined, actualizado: ahora })
+    const firmado: ControlCalidad = {
+      ...c, respuestas: aplicarDecisiones(c.respuestas, validando.dec),
+      validadoPor: usuario?.usuario, validadoEn: ahora, obsEncargado: validando.obs.trim() || undefined, actualizado: ahora,
+    }
+    const aRetrabajo = nos.filter((n) => validando.dec[n.cod]?.dec === 'retrabajo')
+    if (aRetrabajo.length) {
+      // La firma se guarda junto con el retrabajo, al confirmarlo: si cancela
+      // ese paso, la planilla sigue pendiente y no se creó nada.
+      const origen = c.tareaId ? tareaPorId.get(c.tareaId) : undefined
+      if (!origen) { setMsg('No encuentro la tarea de esta planilla en este equipo. Recargá la app y volvé a intentar.'); return }
+      setRetrabajo({ origen, control: firmado, motivo: motivoDesdeNoItems(aRetrabajo) })
+      return
+    }
+    await guardarControlCalidad(firmado)
     setValidando(null)
     setMsg(`Firmado: ${nombreFormulario(c)}${c.modelo ? ` · ${c.modelo}` : ''}.`)
   }
@@ -224,26 +252,60 @@ export default function CalidadView() {
                 </div>
                 {chipResultado(c)}
               </div>
-              {nos.length > 0 && (
+              {nos.length > 0 && !abierto && (
                 <div style={{ margin: '6px 0' }}>
                   {nos.map((n) => <div key={n.cod} className="meta" style={{ color: 'var(--rojo)' }}>✗ {n.cod}) {n.texto}{n.obs ? ` — ${n.obs}` : ''}</div>)}
                 </div>
               )}
               {abierto ? (
                 <div style={{ marginTop: 8 }}>
+                  {nos.length > 0 && (
+                    <div style={{ marginBottom: 10 }}>
+                      <div className="meta" style={{ fontWeight: 800 }}>Puntos en No: elegí qué hacer con cada uno</div>
+                      {nos.map((n) => {
+                        const d = validando?.dec[n.cod]
+                        return (
+                          <div key={n.cod} style={{ padding: '8px 0', borderBottom: '1px solid var(--borde)' }}>
+                            <div style={{ color: 'var(--rojo)', fontWeight: 700 }}>✗ {n.cod}) {n.texto}</div>
+                            {n.obs && <div className="meta">Colaborador: {n.obs}</div>}
+                            <div className="row-actions" style={{ marginTop: 6 }}>
+                              <button type="button" className={'btn' + (d?.dec === 'retrabajo' ? ' btn-naranja' : '')} style={{ minHeight: 44, fontWeight: 800 }}
+                                aria-pressed={d?.dec === 'retrabajo'} onClick={() => decidir(n.cod, { dec: 'retrabajo' })}>🔧 Mandar a retrabajo</button>
+                              <button type="button" className={'btn' + (d?.dec === 'observacion' ? ' btn-primary' : '')} style={{ minHeight: 44, fontWeight: 800 }}
+                                aria-pressed={d?.dec === 'observacion'} onClick={() => decidir(n.cod, { dec: 'observacion' })}>Solo observación</button>
+                            </div>
+                            {d?.dec === 'observacion' && (
+                              <input className="input" style={{ width: '100%', marginTop: 6 }} value={d.decObs ?? ''}
+                                placeholder="¿Por qué no va? ej. no aplica al modelo, se corrigió en el momento (opcional)"
+                                onChange={(e) => decidir(n.cod, { decObs: e.target.value })} />
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
                   <label className="meta">Observaciones del encargado (opcional)</label>
-                  <textarea className="input" rows={2} value={validando?.obs ?? ''} autoFocus
-                    onChange={(e) => setValidando({ id: c.id, obs: e.target.value })} style={{ width: '100%' }} />
+                  <textarea className="input" rows={2} value={validando?.obs ?? ''}
+                    onChange={(e) => { const obs = e.target.value; setValidando((v) => (v ? { ...v, obs } : v)) }} style={{ width: '100%' }} />
                   <div className="row-actions" style={{ marginTop: 8 }}>
                     <button className="btn" style={{ flex: 1 }} onClick={() => setValidando(null)}>Cancelar</button>
-                    <button className="btn btn-verde" style={{ flex: 2, fontWeight: 800 }} onClick={() => void validar(c)}>Firmar control</button>
+                    {(() => {
+                      const sinDecidir = nos.filter((n) => !validando?.dec[n.cod]?.dec).length
+                      const van = nos.filter((n) => validando?.dec[n.cod]?.dec === 'retrabajo').length
+                      return (
+                        <button className={'btn ' + (van ? 'btn-naranja' : 'btn-verde')} style={{ flex: 2, fontWeight: 800 }} disabled={sinDecidir > 0} onClick={() => void validar(c)}>
+                          {sinDecidir ? `Falta decidir ${sinDecidir}` : van ? `Firmar y mandar ${van} a retrabajo` : 'Firmar control'}
+                        </button>
+                      )
+                    })()}
                   </div>
                 </div>
               ) : (
                 <div className="row-actions">
                   <button className="btn" onClick={() => setViendo(c)}>Ver planilla</button>
-                  <button className="btn btn-naranja" style={{ fontWeight: 800 }} onClick={() => pedirRetrabajoDeControl(c)}>🔧 Retrabajo</button>
-                  <button className="btn btn-verde" style={{ flex: 1, fontWeight: 800 }} onClick={() => setValidando({ id: c.id, obs: '' })}>✓ Validar y firmar</button>
+                  {/* Con puntos en No, el retrabajo se elige punto por punto al validar. */}
+                  {nos.length === 0 && <button className="btn btn-naranja" style={{ fontWeight: 800 }} onClick={() => pedirRetrabajoDeControl(c)}>🔧 Retrabajo</button>}
+                  <button className="btn btn-verde" style={{ flex: 1, fontWeight: 800 }} onClick={() => abrirValidacion(c)}>{nos.length ? `Revisar ${nos.length} en No y firmar` : '✓ Validar y firmar'}</button>
                 </div>
               )}
             </div>
@@ -309,21 +371,30 @@ export default function CalidadView() {
                     <div className="meta">{pieza(c)}</div>
                     <div className="meta">
                       {c.completadoPor ?? '—'} · {fechaHora(c.completadoEn)}
-                      {formularioPorId(c.formulario)?.requiereValidacion && (c.validadoEn
+                      {(formularioPorId(c.formulario)?.requiereValidacion || c.validadoEn || porValidar(c)) && (c.validadoEn
                         ? <> · firmó <strong>{c.validadoPor}</strong> {fechaHora(c.validadoEn)}</>
                         : <strong style={{ color: 'var(--naranja)' }}> · sin firma del encargado</strong>)}
                     </div>
                   </div>
                   {chipResultado(c)}
                 </div>
-                {c.retrabajoEn && (
+                {listaNo(c).map((n) => (
+                  <div key={n.cod} className="meta">
+                    <span style={{ color: 'var(--rojo)' }}>✗ {n.cod}) {n.texto}{n.obs ? ` — ${n.obs}` : ''}</span>
+                    {n.dec && <strong style={{ color: n.dec === 'retrabajo' ? 'var(--naranja)' : undefined }}> → {n.dec === 'retrabajo' ? 'a retrabajo' : 'solo observación'}{n.decObs ? ` (${n.decObs})` : ''}</strong>}
+                  </div>
+                ))}
+                {enRetrabajo(c) && (
                   <div className="meta" style={{ color: 'var(--naranja)', fontWeight: 700 }}>
                     🔧 Enviada a retrabajo por {c.retrabajoPor} · {fechaHora(c.retrabajoEn)}{c.retrabajoMotivo ? ` · ${c.retrabajoMotivo}` : ''}
                   </div>
                 )}
                 <div className="row-actions">
                   <button className="btn" onClick={() => setViendo(c)}>Ver planilla</button>
-                  {!c.retrabajoEn && c.tareaId && !c.etapa && (
+                  {porValidar(c) && listaNo(c).length > 0 && (
+                    <button className="btn btn-primary" style={{ fontWeight: 800 }} onClick={() => { setSub('validar'); abrirValidacion(c) }}>Revisar los No</button>
+                  )}
+                  {!enRetrabajo(c) && c.tareaId && !c.etapa && !(porValidar(c) && listaNo(c).length > 0) && (
                     <button className="btn btn-naranja" style={{ fontWeight: 800 }} onClick={() => pedirRetrabajoDeControl(c)}>🔧 Retrabajo</button>
                   )}
                 </div>
@@ -378,7 +449,16 @@ export default function CalidadView() {
                   <div className="row-actions">
                     {ctrl && <button className="btn" onClick={() => setViendo(ctrl)}>Ver planilla</button>}
                     <button className="btn btn-naranja" style={{ fontWeight: 800 }}
-                      onClick={() => setRetrabajo({ origen: t, control: ctrl && !ctrl.retrabajoEn ? ctrl : undefined, motivo: ctrl ? motivoDesdeNoItems(listaNo(ctrl)) : (t.defecto ?? '') })}>
+                      onClick={() => {
+                        const conNoPendiente = !!ctrl && porValidar(ctrl) && listaNo(ctrl).length > 0
+                        // Planilla mía con puntos en No sin decidir: se elige punto por punto.
+                        if (conNoPendiente && esMio(ctrl)) { setSub('validar'); abrirValidacion(ctrl); return }
+                        // De otra área: escribe su motivo y no se toca la planilla ajena.
+                        setRetrabajo({
+                          origen: t, control: ctrl && !enRetrabajo(ctrl) && !conNoPendiente ? ctrl : undefined,
+                          motivo: conNoPendiente ? '' : ctrl ? motivoDe(ctrl) : (t.defecto ?? ''),
+                        })
+                      }}>
                       🔧 Retrabajo
                     </button>
                   </div>
@@ -451,7 +531,7 @@ export default function CalidadView() {
           control={retrabajo.control}
           motivoInicial={retrabajo.motivo}
           onCerrar={() => setRetrabajo(null)}
-          onHecho={(m) => { setRetrabajo(null); setMsg(m) }}
+          onHecho={(m) => { setRetrabajo(null); setValidando(null); setMsg(m) }}
         />
       )}
 

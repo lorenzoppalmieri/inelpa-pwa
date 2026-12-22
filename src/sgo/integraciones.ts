@@ -2,6 +2,7 @@ import { db } from '../db/dexie'
 import { CAUSAS_PARADA, ENSAYOS_LAB, SECTORES, causaLabel, esCausaRetrabajo, estadoEnsayo, type Parada, type SectorId, type Tarea, type TareaLaboratorio } from '../types'
 import { guardarEventoSGO } from '../sync/syncEngine'
 import { ENSAYO_A_DEFECTO } from './defectos'
+import { esDefectoDePlanilla } from '../calidad/controles'
 import { crearDatosRetrabajo, INICIO_CIRCUITO_RETRABAJOS, minutosDeParada, RESPONSABLE_INVESTIGACION_RETRABAJO } from './retrabajos'
 import { areaSGOLabel, codigoEventoSGO, type AreaSGOId, type EventoSGO } from './types'
 
@@ -243,7 +244,9 @@ export async function conciliarInvestigacionesRetrabajo(usuario: string): Promis
       if (resultado.creado) creados += 1
       else if (resultado.evento.retrabajo) actualizados += 1
     }
-    if (tarea.calidadOk === false && (tarea.finReal ?? '') >= INICIO_CIRCUITO_RETRABAJOS) {
+    // v2.85: los No de una planilla de calidad NO se concilian. Los decide el
+    // encargado punto por punto; si no, al abrir Retrabajos se creaban igual.
+    if (tarea.calidadOk === false && !esDefectoDePlanilla(tarea.defecto) && (tarea.finReal ?? '') >= INICIO_CIRCUITO_RETRABAJOS) {
       const resultado = await noConformidadDesdeDefectoTarea(tarea, usuario)
       if (resultado.creado) creados += 1
     }
