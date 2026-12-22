@@ -22,6 +22,7 @@ import type { FormularioId } from '../../calidad/formularios'
 import { guardarControlCalidad } from '../../sync/syncEngine'
 import { ModalTarjetaOperario, useTarjetasBobina } from '../../calidad/TarjetaBobina'
 import { pideTarjeta, tarjetasDeTarea } from '../../calidad/bobinas'
+import { cantidadTarea } from '../../calidad/bobinasEsperadas'
 
 const ESTADO_CHIP: Record<string, string> = {
   pendiente: 'e-pendiente', en_proceso: 'e-proceso', pausada: 'e-pausa', finalizada: 'e-finalizado',

@@ -5,7 +5,7 @@ import { useAuth } from '../auth/AuthContext'
 import { guardarControlCalidad } from '../sync/syncEngine'
 import type { Tarea } from '../types'
 import { fechaCorta, hhmm } from '../lib/time'
-import { cantidadTarea } from '../lib/saldoOF'
+import { cantidadTarea } from './bobinasEsperadas'
 import { modeloPorNombre } from '../data/catalogo'
 import type { ControlCalidad } from './controles'
 import {

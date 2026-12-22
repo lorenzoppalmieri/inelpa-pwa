@@ -10,7 +10,7 @@ import { guardarTarea } from '../../sync/syncEngine'
 import TareaCard from './TareaCard'
 import { useTarjetasBobina } from '../../calidad/TarjetaBobina'
 import { pideTarjeta, tarjetasDeTarea } from '../../calidad/bobinas'
-import { cantidadTarea } from '../../lib/saldoOF'
+import { cantidadTarea } from '../../calidad/bobinasEsperadas'
 import DiagnosticoOperario from './DiagnosticoOperario'
 import MensajesInbox, { useMensajesNoLeidos } from '../mensajes/MensajesInbox'
 // v2.17: se fueron los imports de ModalParada, avisos de mantenimiento y NC de

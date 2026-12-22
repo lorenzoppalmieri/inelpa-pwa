@@ -5,7 +5,7 @@ import { useAuth } from '../auth/AuthContext'
 import { esSuperAdmin } from '../auth/roles'
 import { guardarControlCalidad } from '../sync/syncEngine'
 import { SECTORES, sectorById, type SectorId, type Tarea, type TareaLaboratorio } from '../types'
-import { descripcionSemiTarea } from '../data/catalogo'
+import { componentePorCodigo } from '../data/catalogo'
 import { fechaCorta, hhmm } from '../lib/time'
 import { PERIODOS_HISTORIAL, rangoReporte, enRango, type PeriodoReporte } from '../lib/periodoReporte'
 import ChecklistCalidad, { type ResultadoChecklist } from './ChecklistCalidad'
@@ -18,7 +18,7 @@ import ModalRetrabajo from './ModalRetrabajo'
 import { motivoDesdeNoItems, SECTORES_CON_RETRABAJO } from './retrabajo'
 import { ModalControlBobina, VistaRenglones } from './TarjetaBobina'
 import { esTarjetaBobina, estadoBobina, pideTarjeta, tarjetasDeTarea, ESTADO_BOBINA_LABEL } from './bobinas'
-import { cantidadTarea } from '../lib/saldoOF'
+import { cantidadTarea } from './bobinasEsperadas'
 
 // ============================================================
 // v2.80 — CALIDAD (encargados y planificación).
@@ -427,7 +427,7 @@ export default function CalidadView() {
             ? <div className="empty">No hay piezas terminadas con estos filtros.</div>
             : piezas.map((t) => {
               const ctrl = porId.get(idControlTarea(t.id))
-              const semi = descripcionSemiTarea(t)
+              const semi = componentePorCodigo(t.componenteCodigo)?.descripcion
               return (
                 <div className="card" key={t.id}>
                   <div className="card-header">
