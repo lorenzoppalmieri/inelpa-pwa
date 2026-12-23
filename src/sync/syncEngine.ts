@@ -13,7 +13,7 @@ import { controlCalidadFromRow, controlCalidadToRow, type ControlCalidad, type C
 import { registrarError } from '../lib/registroErrores'
 import type { ActividadAgendaISO } from '../sgo/agendaISO'
 import type { ComentarioTareaSGO, TareaSGO } from '../sgo/tareasSGO'
-import { setFeriados, setAusencias } from '../lib/calendario'
+import { setFeriados, setAusencias, setJornadasEspeciales } from '../lib/calendario'
 import { setCortesLuz } from '../lib/cortesLuz'
 import { procesarColaAvisosMant } from '../mantenimiento/avisos'
 import { exigirPermisoBorradoSGO, exigirPermisoGestionAgendaISO, exigirPermisoGuardarTareaSGO } from '../sgo/permisos'
@@ -128,7 +128,9 @@ async function asegurarSesion(): Promise<boolean> {
 // auto-shift, tiempo neto y KPIs en toda la app). Se llama al cargar y al cambiar.
 export async function recargarFeriadosCalendario(): Promise<void> {
   const fs = await db.feriados.toArray()
-  setFeriados(fs.map((f) => f.fecha))
+  // v2.89: una jornada especial NO es un día cerrado: va en su propio registro.
+  setFeriados(fs.filter((f) => !f.esJornadaReducida).map((f) => f.fecha))
+  setJornadasEspeciales(fs.filter((f) => f.esJornadaReducida).map((f) => ({ fecha: f.fecha, desde: f.horaDesde, hasta: f.horaHasta })))
 }
 
 // v2.04: vuelca las ausencias de Dexie al motor de calendario. Es el equivalente

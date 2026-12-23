@@ -90,6 +90,37 @@ function fechaLocalISO(d: Date): string {
 export function esFeriado(d: Date): boolean { return FERIADOS.has(fechaLocalISO(d)) }
 
 // ============================================================
+// JORNADA REDUCIDA / HORARIO ESPECIAL (v2.89)
+//
+// Un día cargado en Feriados puede no ser un cierre completo sino un horario
+// distinto (24/12/2026: la planta trabaja hasta las 11:00). Ese día los únicos
+// minutos de planta son los de la franja, para TODO: cascada del Gantt, tiempo
+// real, demoras, paradas, OEE y pañol.
+//
+// - Es la franja EXACTA que se cargó: ese día no se descuentan los 15' de
+//   limpieza ni hay recuperación. El almuerzo solo si la franja lo cruza.
+// - No abre un fin de semana (sí ajusta el sábado de devolución de horas).
+// - Los días sin jornada especial no pasan por acá: su cálculo es el de siempre.
+// ============================================================
+let JORNADAS: Map<string, Tramo> = new Map()
+
+function horaAMin(h?: string): number {
+  const m = /^(\d{1,2}):(\d{2})/.exec(h ?? '')
+  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN
+}
+
+export function setJornadasEspeciales(js: { fecha: string; desde?: string; hasta?: string }[]): void {
+  JORNADAS = new Map()
+  for (const j of js) {
+    const iniMin = horaAMin(j.desde), finMin = horaAMin(j.hasta)
+    if (finMin > iniMin) JORNADAS.set(j.fecha, { iniMin, finMin }) // con NaN da false: se ignora
+  }
+}
+
+/** Franja trabajada (minutos desde las 00:00) si ese día tiene horario especial. */
+export function jornadaEspecialDe(d: Date): Tramo | undefined { return JORNADAS.get(fechaLocalISO(d)) }
+
+// ============================================================
 // AUSENCIAS POR COLABORADOR (v2.04)
 //
 // Un feriado cierra la planta para TODOS. Una ausencia cierra el día para UNA
@@ -156,8 +187,9 @@ export function diasLaborablesDelRango(desde: string, hasta: string): string[] {
 
 export function aperturaDelDia(iso: string): string {
   const d = new Date(iso)
-  // v2.43: el sábado de devolución abre a las 06:00.
-  const ap = esSabadoDevolucion(d) ? SAB_APERTURA_MIN : APERTURA_MIN
+  // v2.43: el sábado de devolución abre a las 06:00. v2.89: o la hora especial.
+  const esp = jornadaEspecialDe(d)
+  const ap = esp ? esp.iniMin : esSabadoDevolucion(d) ? SAB_APERTURA_MIN : APERTURA_MIN
   d.setHours(Math.floor(ap / 60), ap % 60, 0, 0)
   return d.toISOString()
 }
@@ -213,6 +245,15 @@ function cierreRecupMin(dow: number): number | null {
   return null                              // Sab/Dom
 }
 
+/** v2.89 — horario normal de planta de ese día ('HH:MM'), o null si no abre. */
+export function horarioEstandar(d: Date): { desde: string; hasta: string } | null {
+  const sab = esSabadoDevolucion(d)
+  const cierre = sab ? SAB_CIERRE_MIN : cierreNormalMin(d.getDay())
+  if (cierre == null) return null
+  const f = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+  return { desde: f(sab ? SAB_APERTURA_MIN : APERTURA_MIN), hasta: f(cierre) }
+}
+
 // Minutos transcurridos desde las 00:00 del dia para una fecha dada.
 function minDelDia(d: Date): number {
   return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60
@@ -265,6 +306,16 @@ export function tramosLaborables(
   // v2.43: el sábado no tiene recuperación; desde el 1/11 ningún día la tiene.
   const recup = esSab ? SAB_CIERRE_MIN : cierreRecupMin(fecha.getDay())
   if (normal == null || recup == null) return []
+  // v2.89: jornada especial -> la franja cargada y nada más.
+  const esp = jornadaEspecialDe(fecha)
+  if (esp) {
+    if (sinAlmuerzo) return [{ ...esp }]
+    const alm = tramoAlmuerzo(grupo)
+    return [
+      { iniMin: esp.iniMin, finMin: Math.min(esp.finMin, alm.iniMin) },
+      { iniMin: Math.max(esp.iniMin, alm.finMin), finMin: esp.finMin },
+    ].filter((t) => t.finMin > t.iniMin)
+  }
   const recupEfectiva = enHorarioUnificado(fecha) ? 0 : recupMin
   const iniLimpieza = normal - LIMPIEZA_MIN
   const tramos: Tramo[] = []
@@ -471,9 +522,13 @@ export interface ConfigTiempoNeto {
 // (Lun-Jue 07:00-16:00, Vie 07:00-15:00). Antes de esa fecha se mide con el
 // horario viejo, para que los KPIs de logística de octubre no se muevan.
 // El sábado de devolución NO abre el pañol (el comunicado no lo incluye).
-function aperturaPanol(d: Date): number { return enHorarioUnificado(d) ? 7 * 60 : 8 * 60 }
+// v2.89: con jornada especial cierra toda la empresa, pañol incluido.
+function aperturaPanol(d: Date): number { return jornadaEspecialDe(d)?.iniMin ?? aperturaPanolNormal(d) }
+function aperturaPanolNormal(d: Date): number { return enHorarioUnificado(d) ? 7 * 60 : 8 * 60 }
 // Cierre segun el dia (getDay(): 5 = viernes).
 export function cierrePanol(d: Date): number {
+  const esp = jornadaEspecialDe(d)
+  if (esp) return esp.finMin
   const viernes = d.getDay() === 5
   if (enHorarioUnificado(d)) return viernes ? 15 * 60 : 16 * 60
   return viernes ? 16 * 60 : 17 * 60

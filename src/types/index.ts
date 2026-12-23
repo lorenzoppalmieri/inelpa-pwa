@@ -1270,6 +1270,10 @@ export interface Feriado {
   id: string            // = fecha 'YYYY-MM-DD' (un feriado por dia)
   fecha: string         // 'YYYY-MM-DD' (dia completo, toda la planta)
   descripcion?: string  // ej. "Dia del Trabajador"
+  // v2.89: jornada reducida / horario especial. Sin esto (o false) = dia completo cerrado.
+  esJornadaReducida?: boolean
+  horaDesde?: string    // 'HH:MM'
+  horaHasta?: string    // 'HH:MM'
   actualizado: string
 }
 

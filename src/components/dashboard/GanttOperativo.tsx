@@ -3,7 +3,7 @@ import type { Tarea, EstadoTarea, Maquina } from '../../types'
 import { sectorById, causaLabel, esParadaNoProductiva, nombreSemielaborado, minutosRecupTarea } from '../../types'
 import { componentePorCodigo } from '../../data/catalogo'
 import { hhmm, fmtDur, isoWeek, fechaCorta } from '../../lib/time'
-import { proximoInstanteLaborable, tramosLaborables, calcularTiempoNetoProductivo, calcularTiempoProductivo, estaAusente, esSabadoDevolucion, type GrupoAlmuerzo } from '../../lib/calendario'
+import { proximoInstanteLaborable, tramosLaborables, calcularTiempoNetoProductivo, calcularTiempoProductivo, estaAusente, esSabadoDevolucion, jornadaEspecialDe, type GrupoAlmuerzo } from '../../lib/calendario'
 import { programar, capacidadRecurso, encadenaPorPersona, describirMotivo, type Plan } from '../../lib/programacion'
 import { desglosePausas, demoraSinJustificarHasta, type TramoPausa } from '../../lib/kpi'
 import { guardarTarea } from '../../sync/syncEngine'
@@ -21,6 +21,8 @@ const H_FIN = 17
 let DAY_MIN = (H_FIN - H_INI) * 60 // 600
 function ajustarVentanaHoraria(dias: Date[]): void {
   H_INI = dias.some((d) => esSabadoDevolucion(d)) ? 6 : 7
+  // v2.89: una jornada especial que abre más temprano también tiene que verse.
+  for (const d of dias) { const e = jornadaEspecialDe(d); if (e) H_INI = Math.min(H_INI, Math.floor(e.iniMin / 60)) }
   DAY_MIN = (H_FIN - H_INI) * 60
 }
 const PX_HORA: Record<number, number> = { 1: 150, 2: 92, 4: 58 }
@@ -97,6 +99,16 @@ function segmentosPorDia(startISO: string, endISO: string, dias: Date[]) {
   dias.forEach((day, idx) => {
     const dayIni = new Date(day); dayIni.setHours(H_INI, 0, 0, 0)
     const dayFin = new Date(day); dayFin.setHours(H_FIN, 0, 0, 0)
+    // v2.89: con jornada especial la barra se corta donde cierra la planta (y
+    // arranca donde abre). Si algo empezó o terminó DE VERDAD fuera de la franja
+    // ese día, se dibuja igual: no se esconde un hecho.
+    const esp = jornadaEspecialDe(day)
+    if (esp) {
+      const abre = new Date(day); abre.setHours(0, esp.iniMin, 0, 0)
+      const cierra = new Date(day); cierra.setHours(0, esp.finMin, 0, 0)
+      const fuera = (x: Date) => mismaFecha(x, day) && (x > cierra || x < abre)
+      if (!fuera(s) && !fuera(e)) { dayIni.setTime(Math.max(+dayIni, +abre)); dayFin.setTime(Math.min(+dayFin, +cierra)) }
+    }
     const segIni = s > dayIni ? s : dayIni
     const segFin = e < dayFin ? e : dayFin
     if (segFin.getTime() - segIni.getTime() > 60000) {
@@ -623,6 +635,7 @@ export default function GanttOperativo({ tareas, agrupar, maquinas, operarios, n
                 ? dias.map((d, i) => (
                     <div key={i} className="gantt-hcell gantt-daycell">
                       {d.toLocaleDateString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit' })}
+                      {(() => { const e = jornadaEspecialDe(d); return e ? ` · hasta ${String(Math.floor(e.finMin / 60)).padStart(2, '0')}:${String(e.finMin % 60).padStart(2, '0')}` : '' })()}
                     </div>
                   ))
                 : horas.map((h) => (

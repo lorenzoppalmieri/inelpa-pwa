@@ -940,12 +940,18 @@ export interface FeriadoRow {
   fecha: string
   descripcion: string | null
   actualizado_en: string | null
+  // v2.89: opcionales, por si la base todavía no tiene las columnas.
+  es_jornada_reducida?: boolean | null
+  hora_desde?: string | null
+  hora_hasta?: string | null
 }
 export function feriadoFromRow(r: FeriadoRow): Feriado {
   return {
     id: r.id,
     fecha: r.fecha,
     descripcion: u(r.descripcion),
+    // Postgres devuelve 'HH:MM:SS'.
+    ...(r.es_jornada_reducida ? { esJornadaReducida: true, horaDesde: r.hora_desde?.slice(0, 5), horaHasta: r.hora_hasta?.slice(0, 5) } : {}),
     actualizado: r.actualizado_en ?? new Date().toISOString(),
   }
 }
@@ -955,6 +961,12 @@ export function feriadoToRow(f: Feriado): FeriadoRow {
     fecha: f.fecha,
     descripcion: f.descripcion ?? null,
     actualizado_en: f.actualizado,
+    // Solo si es (o deja de ser) jornada especial: el feriado de siempre viaja igual que antes.
+    ...(f.esJornadaReducida === undefined ? {} : {
+      es_jornada_reducida: f.esJornadaReducida,
+      hora_desde: f.esJornadaReducida ? f.horaDesde ?? null : null,
+      hora_hasta: f.esJornadaReducida ? f.horaHasta ?? null : null,
+    }),
   }
 }
 
