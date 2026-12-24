@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
-  aprobarTarjeta, completarAT, estadoBobina, faltantesRenglon, materialCorto, nuevaTarjetaBT,
+  completarAT, estadoBobina, faltantesRenglon, materialCorto, nuevaTarjetaBT,
   pendientesDeAT, pideTarjeta, renglon, tarjetasDeTarea,
 } from '../bobinas'
 import { controlCalidadFromRow, controlCalidadToRow, porValidar } from '../controles'
 
-// v2.84 — Identificación de bobina: BT -> AT -> encargado, sobre la misma tarjeta.
+// v2.84 — Identificación de bobina: BT -> AT, sobre la misma tarjeta.
 
 const tBT = { id: 'bt1', sectorId: 'bob_dist_bt' as const, modelo: 'TTS 5000/33/138', nroTransformador: undefined }
 const r = { operarios: 'Jalil / Rodriguez', codigo: 'M15-001', version: '1', fase: '2', obs: '2 soldaduras' }
@@ -24,7 +24,7 @@ describe('qué tareas piden tarjeta', () => {
   })
 })
 
-describe('las tres etapas', () => {
+describe('las dos etapas', () => {
   const bt = nuevaTarjetaBT({ tarea: tBT, material: 'Al', r, firmaPor: 'jalil.x', firmaNombre: 'Jalil X', ahora: new Date('2026-12-22T15:10:00Z') })
 
   it('BT crea la tarjeta y queda Pendiente de AT', () => {
@@ -36,23 +36,20 @@ describe('las tres etapas', () => {
     expect(porValidar(bt)).toBe(false)
   })
 
-  it('AT la elige de la lista y la completa: Pendiente de control', () => {
+  it('AT la elige de la lista y la completa: no espera a ningún encargado (v2.92)', () => {
     const otra = nuevaTarjetaBT({ tarea: { ...tBT, id: 'bt2', modelo: 'TMR 10/13' }, r, firmaPor: 'a', firmaNombre: 'A' })
     expect(pendientesDeAT([otra, bt], 'TTS 5000/33/138')[0].id).toBe(bt.id)
-    const at = completarAT(bt, { tareaId: 'at1', r: { ...r, operarios: 'Pérez', obs: undefined }, relacion: { f1: '4,35' }, firmaPor: 'perez.j', firmaNombre: 'Pérez J' })
-    expect(estadoBobina(at)).toBe('pendiente_control')
+    const at = completarAT(bt, { tareaId: 'at1', r: { ...r, operarios: 'Pérez', obs: undefined }, medidaExt: ' 520 ', firmaPor: 'perez.j', firmaNombre: 'Pérez J' })
+    expect(estadoBobina(at)).toBe('completa')
     expect(at.id).toBe(bt.id) // misma tarjeta, no se duplica
     expect(renglon(at, 'bt')?.operarios).toBe('Jalil / Rodriguez') // BT intacto
     expect(renglon(at, 'at')?.operarios).toBe('Pérez')
-    expect(at.datos.rel_1).toBe('4,35')
+    expect(at.datos.medida_ext).toBe('520')
+    expect(porValidar(at)).toBe(false)
     expect(pendientesDeAT([at], 'x')).toHaveLength(0)
-
-    const ok = aprobarTarjeta(at, { medidaExt: '520', relacion: { f2: '4,36' }, obs: 'ok', usuario: 'kaiser.ulises' })
-    expect(estadoBobina(ok)).toBe('aprobada')
-    expect(ok.datos.medida_ext).toBe('520')
-    expect(ok.datos.rel_1).toBe('4,35')
-    expect(ok.datos.rel_2).toBe('4,36')
-    expect(ok.validadoPor).toBe('kaiser.ulises')
+    // Las que ya había firmado el encargado siguen completas, con sus valores.
+    const vieja = { ...at, validadoPor: 'kaiser.ulises', validadoEn: '2026-12-23T12:00:00.000Z', datos: { ...at.datos, rel_1: '4,35' } }
+    expect(estadoBobina(vieja)).toBe('completa')
   })
 
   it('cuántas cargó cada tarea', () => {

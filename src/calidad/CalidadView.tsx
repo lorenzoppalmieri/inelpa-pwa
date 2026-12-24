@@ -17,7 +17,7 @@ import {
 import ModalRetrabajo from './ModalRetrabajo'
 import RetrabajosEncargado, { abiertos, useRetrabajosEncargado } from './RetrabajosEncargado'
 import { motivoDesdeNoItems, SECTORES_CON_RETRABAJO } from './retrabajo'
-import { ModalControlBobina, VistaRenglones } from './TarjetaBobina'
+import { ModalVerBobina } from './TarjetaBobina'
 import { esTarjetaBobina, estadoBobina, pideTarjeta, tarjetasDeTarea, ESTADO_BOBINA_LABEL } from './bobinas'
 import { cantidadTarea } from './bobinasEsperadas'
 
@@ -160,14 +160,12 @@ export default function CalidadView({ subInicial = 'validar' }: { subInicial?: '
       .slice(0, 200)
   }, [tareas, sectorPiezas, periodoPiezas, buscarPiezas, usuario, nombreUsuario])
 
-  // v2.84 — Identificación de bobina (Encargado de Bobinado).
+  // v2.84 — Identificación de bobina. v2.92: solo consulta, el encargado no firma.
   const [bobinaAbierta, setBobinaAbierta] = useState<ControlCalidad | null>(null)
   const bobinas = useMemo(() => controles.filter((c) => esTarjetaBobina(c) && esMio(c)), [controles, usuario])
-  const bobPendControl = bobinas.filter((c) => estadoBobina(c) === 'pendiente_control')
-    .sort((a, b) => ((a.datos.at_firma_en ?? '') < (b.datos.at_firma_en ?? '') ? -1 : 1))
   const bobPendAT = bobinas.filter((c) => estadoBobina(c) === 'pendiente_at')
-  const bobAprobadas = bobinas.filter((c) => estadoBobina(c) === 'aprobada')
-    .sort((a, b) => ((b.validadoEn ?? '') < (a.validadoEn ?? '') ? -1 : 1)).slice(0, 30)
+  const bobCompletas = bobinas.filter((c) => estadoBobina(c) === 'completa')
+    .sort((a, b) => ((b.datos.at_firma_en ?? '') < (a.datos.at_firma_en ?? '') ? -1 : 1)).slice(0, 30)
   const tareasSinTarjeta = useMemo(() => tareas
     .filter((t) => pideTarjeta(t) && (todos || misSectores.has(t.sectorId)))
     .filter((t) => tarjetasDeTarea(controles, t).length < cantidadTarea(t))
@@ -237,7 +235,7 @@ export default function CalidadView({ subInicial = 'validar' }: { subInicial?: '
         <button className={'tab' + (sub === 'final' ? ' active' : '')} onClick={() => setSub('final')}>Control final ({nFinalPend})</button>
         <button className={'tab' + (sub === 'registro' ? ' active' : '')} onClick={() => setSub('registro')}>Registro</button>
         <button className={'tab' + (sub === 'piezas' ? ' active' : '')} onClick={() => setSub('piezas')}>Piezas terminadas</button>
-        <button className={'tab' + (sub === 'bobinas' ? ' active' : '')} onClick={() => setSub('bobinas')}>Bobinas ({bobPendControl.length})</button>
+        <button className={'tab' + (sub === 'bobinas' ? ' active' : '')} onClick={() => setSub('bobinas')}>Bobinas</button>
       </div>
       {msg && <div className="card" style={{ borderLeft: '4px solid var(--azul-claro)' }}><div className="meta" style={{ fontWeight: 700 }}>{msg}</div></div>}
 
@@ -478,18 +476,6 @@ export default function CalidadView({ subInicial = 'validar' }: { subInicial?: '
       {/* ---------- IDENTIFICACIÓN DE BOBINA (v2.84) ---------- */}
       {sub === 'bobinas' && (
         <>
-          <div className="section-title">Pendientes de control ({bobPendControl.length})</div>
-          {bobPendControl.length === 0
-            ? <div className="empty">No hay tarjetas esperando tu control.</div>
-            : bobPendControl.map((c) => (
-              <div className="card" key={c.id} style={{ borderLeft: '5px solid var(--naranja)' }}>
-                <VistaRenglones c={c} />
-                <div className="row-actions" style={{ marginTop: 8 }}>
-                  <button className="btn btn-verde" style={{ flex: 1, fontWeight: 800 }} onClick={() => setBobinaAbierta(c)}>Controlar y firmar</button>
-                </div>
-              </div>
-            ))}
-
           <div className="section-title">Tareas terminadas sin tarjeta ({tareasSinTarjeta.length})</div>
           {tareasSinTarjeta.length === 0
             ? <div className="empty">Todas las tareas de bobinado tienen su tarjeta.</div>
@@ -511,11 +497,11 @@ export default function CalidadView({ subInicial = 'validar' }: { subInicial?: '
             </div>
           ))}
 
-          <div className="section-title">Aprobadas (últimas 30)</div>
-          {bobAprobadas.map((c) => (
+          <div className="section-title">Completas (últimas 30)</div>
+          {bobCompletas.map((c) => (
             <div className="card" key={c.id}>
               <div className="card-header">
-                <div className="meta"><strong>{c.datos.bt_codigo}</strong> · fase {c.datos.bt_fase} · {c.modelo} · Medida Ext. {c.datos.medida_ext} · {c.validadoPor} {fechaHora(c.validadoEn)}</div>
+                <div className="meta"><strong>{c.datos.bt_codigo}</strong> · fase {c.datos.bt_fase} · {c.modelo} · BT: {c.datos.bt_operarios} · AT: {c.datos.at_operarios} {fechaHora(c.datos.at_firma_en)}{c.datos.medida_ext ? ` · Medida Ext. ${c.datos.medida_ext}` : ''}</div>
                 <button className="btn" onClick={() => setBobinaAbierta(c)}>Ver</button>
               </div>
             </div>
@@ -525,10 +511,9 @@ export default function CalidadView({ subInicial = 'validar' }: { subInicial?: '
       )}
 
       {bobinaAbierta && (
-        <ModalControlBobina
+        <ModalVerBobina
           c={controles.find((x) => x.id === bobinaAbierta.id) ?? bobinaAbierta}
           onCerrar={() => setBobinaAbierta(null)}
-          onHecho={(m) => { setBobinaAbierta(null); setMsg(m) }}
         />
       )}
 

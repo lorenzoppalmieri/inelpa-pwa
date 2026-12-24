@@ -384,10 +384,11 @@ export const FORMULARIOS_CALIDAD: Record<FormularioId, FormularioCalidad> = {
 // Distribucion con Tanque Expansion", "TTD … - Llenado Integral - …"). Los
 // puntos de la otra variante salen marcados N/A solos; se pueden cambiar.
 // Solo están los que la planilla separa por escrito (Herrería) y el visor con
-// su nivel de aceite, que es del tanque.
+// su nivel de aceite, que es del tanque. Confirmado por Lorenzo (24/12/2026):
+// Llenado Integral no tiene tanque de expansión.
 // ============================================================
 export type Constructivo = 'llenado_integral' | 'tanque'
-export const CONSTRUCTIVO_LABEL: Record<Constructivo, string> = { llenado_integral: 'Llenado Integral', tanque: 'Con tanque' }
+export const CONSTRUCTIVO_LABEL: Record<Constructivo, string> = { llenado_integral: 'Llenado Integral', tanque: 'Con tanque de expansión' }
 
 const NO_VA: Partial<Record<FormularioId, Record<Constructivo, string[]>>> = {
   herr_tapa_tanque: {

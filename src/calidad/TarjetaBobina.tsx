@@ -9,7 +9,7 @@ import { cantidadTarea } from './bobinasEsperadas'
 import { modeloPorNombre } from '../data/catalogo'
 import type { ControlCalidad } from './controles'
 import {
-  FORM_BOBINA, ESTADO_BOBINA_LABEL, aprobarTarjeta, completarAT, estadoBobina, etapaDeSector,
+  FORM_BOBINA, ESTADO_BOBINA_LABEL, completarAT, estadoBobina, etapaDeSector,
   faltantesRenglon, materialCorto, nuevaTarjetaBT, pendientesDeAT, renglon, tarjetasDeTarea,
   type EtapaBobina, type RenglonBobina,
 } from './bobinas'
@@ -18,8 +18,7 @@ import {
 // v2.84 — TARJETA "IDENTIFICACIÓN DE BOBINA" (pantallas).
 //   · ModalTarjetaOperario: BT crea la tarjeta; AT elige la pendiente y la
 //     completa. Se abre desde la tarea YA finalizada.
-//   · ModalControlBobina: el Encargado de Bobinado controla, carga Medida Ext.
-//     y firma (o solo la mira, si ya está aprobada).
+//   · ModalVerBobina: consulta de la tarjeta (v2.92: el encargado ya no firma).
 //   · VistaRenglones: los renglones BT/AT como en la planilla.
 // ============================================================
 
@@ -98,19 +97,6 @@ function CamposRenglon({ r, set, bloqueado }: { r: RenglonBobina; set: (r: Rengl
   )
 }
 
-function CamposRelacion({ rel, set }: { rel: { f1: string; f2: string; f3: string }; set: (x: { f1: string; f2: string; f3: string }) => void }) {
-  return (
-    <div className="form-grid">
-      {(['f1', 'f2', 'f3'] as const).map((k, i) => (
-        <div className="field" key={k}>
-          <label>Valor de relación F{i + 1}</label>
-          <input className="input" inputMode="decimal" value={rel[k]} onChange={(e) => set({ ...rel, [k]: e.target.value })} />
-        </div>
-      ))}
-    </div>
-  )
-}
-
 /** El operario de BT o AT completa su renglón (tarea ya finalizada). */
 export function ModalTarjetaOperario({ tarea, onCerrar }: { tarea: Tarea; onCerrar: () => void }) {
   const { usuario } = useAuth()
@@ -122,7 +108,7 @@ export function ModalTarjetaOperario({ tarea, onCerrar }: { tarea: Tarea; onCerr
 
   const [r, setR] = useState<RenglonBobina>({ ...vacio, operarios: usuario?.nombre ?? '' })
   const [material, setMaterial] = useState<string>('')
-  const [rel, setRel] = useState({ f1: '', f2: '', f3: '' })
+  const [medida, setMedida] = useState('')
   const [elegida, setElegida] = useState<ControlCalidad | null>(null)
   const [buscar, setBuscar] = useState('')
   const [guardando, setGuardando] = useState(false)
@@ -154,12 +140,12 @@ export function ModalTarjetaOperario({ tarea, onCerrar }: { tarea: Tarea; onCerr
       }))
       setMsg(`Tarjeta ${r.codigo} · fase ${r.fase} guardada. Queda pendiente de AT.`)
     } else if (elegida) {
-      await guardarControlCalidad(completarAT(elegida, { tareaId: tarea.id, r, relacion: rel, firmaPor: usuario.usuario, firmaNombre: usuario.nombre }))
-      setMsg(`Tarjeta ${r.codigo} completada. Le llegó al encargado para el control.`)
+      await guardarControlCalidad(completarAT(elegida, { tareaId: tarea.id, r, medidaExt: medida, firmaPor: usuario.usuario, firmaNombre: usuario.nombre }))
+      setMsg(`Tarjeta ${r.codigo} completa.`)
       setElegida(null)
     }
     setR({ ...vacio, operarios: usuario.nombre })
-    setRel({ f1: '', f2: '', f3: '' })
+    setMedida('')
     setGuardando(false)
   }
 
@@ -212,7 +198,10 @@ export function ModalTarjetaOperario({ tarea, onCerrar }: { tarea: Tarea; onCerr
               <div className="card"><VistaRenglones c={elegida} /></div>
               <div className="section-title">Renglón AT</div>
               <CamposRenglon r={r} set={setR} />
-              <CamposRelacion rel={rel} set={setRel} />
+              <div className="field">
+                <label>Medida Ext. <span className="meta">(opcional)</span></label>
+                <input className="input" inputMode="decimal" value={medida} onChange={(e) => setMedida(e.target.value)} />
+              </div>
               <button className="btn" onClick={() => setElegida(null)}>← Elegir otra tarjeta</button>
             </>
           )}
@@ -234,51 +223,15 @@ export function ModalTarjetaOperario({ tarea, onCerrar }: { tarea: Tarea; onCerr
   )
 }
 
-/** Control del Encargado de Bobinado (o solo lectura si ya está aprobada). */
-export function ModalControlBobina({ c, onCerrar, onHecho }: { c: ControlCalidad; onCerrar: () => void; onHecho?: (m: string) => void }) {
-  const { usuario } = useAuth()
-  const aprobada = estadoBobina(c) === 'aprobada'
-  const puede = !aprobada && estadoBobina(c) === 'pendiente_control'
-  const [medida, setMedida] = useState(c.datos.medida_ext ?? '')
-  const [rel, setRel] = useState({ f1: c.datos.rel_1 ?? '', f2: c.datos.rel_2 ?? '', f3: c.datos.rel_3 ?? '' })
-  const [obs, setObs] = useState(c.obsEncargado ?? '')
-  const [guardando, setGuardando] = useState(false)
-
-  async function aprobar() {
-    if (!usuario || !medida.trim()) return
-    setGuardando(true)
-    await guardarControlCalidad(aprobarTarjeta(c, { medidaExt: medida, relacion: rel, obs, usuario: usuario.usuario }))
-    setGuardando(false)
-    onHecho?.(`Tarjeta ${c.datos.bt_codigo ?? ''} aprobada y firmada.`)
-  }
-
+/** Consulta de una tarjeta. */
+export function ModalVerBobina({ c, onCerrar }: { c: ControlCalidad; onCerrar: () => void }) {
   return (
     <div className="modal-overlay">
       <div className="modal modal-flex" style={{ maxWidth: 760, width: '96%', maxHeight: '94vh' }}>
-        <div className="modal-head"><div style={{ fontWeight: 900, fontSize: '1.1rem' }}>Identificación de bobina{puede ? ' · Control del encargado' : ''}</div></div>
-        <div className="modal-cuerpo">
-          <VistaRenglones c={c} />
-          {puede && (
-            <>
-              <div className="section-title">Control</div>
-              <CamposRelacion rel={rel} set={setRel} />
-              <div className="field" style={{ background: 'rgba(250,204,21,.14)', borderRadius: 10, padding: 8 }}>
-                <label style={{ fontWeight: 800 }}>Medida Ext. *</label>
-                <input className="input" inputMode="decimal" value={medida} onChange={(e) => setMedida(e.target.value)} style={{ fontSize: '1.2rem', fontWeight: 800 }} />
-              </div>
-              <div className="field"><label>Observaciones del encargado</label><input className="input" value={obs} onChange={(e) => setObs(e.target.value)} /></div>
-            </>
-          )}
-        </div>
+        <div className="modal-head"><div style={{ fontWeight: 900, fontSize: '1.1rem' }}>Identificación de bobina</div></div>
+        <div className="modal-cuerpo"><VistaRenglones c={c} /></div>
         <div className="modal-pie">
-          <div className="row-actions">
-            <button className="btn" style={{ flex: 1, minHeight: 48 }} onClick={onCerrar}>Cerrar</button>
-            {puede && (
-              <button className="btn btn-verde" style={{ flex: 2, minHeight: 48, fontWeight: 900 }} disabled={!medida.trim() || guardando} onClick={() => void aprobar()}>
-                {guardando ? 'Guardando…' : 'Aprobar y firmar control'}
-              </button>
-            )}
-          </div>
+          <div className="row-actions"><button className="btn" style={{ flex: 1, minHeight: 48 }} onClick={onCerrar}>Cerrar</button></div>
         </div>
       </div>
     </div>

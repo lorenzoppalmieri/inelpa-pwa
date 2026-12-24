@@ -209,7 +209,7 @@ export default function ChecklistCalidad({
         <div className="modal-cuerpo">
           {pideConstructivo && (
             <div className="field">
-              <label>{constructivo ? 'Tipo de transformador' : '¿Es Llenado Integral o con tanque? *'}</label>
+              <label>{constructivo ? 'Tipo de transformador' : '¿Es Llenado Integral o con tanque de expansión? *'}</label>
               <div className="row-actions">
                 {(['llenado_integral', 'tanque'] as const).map((x) => (
                   <button key={x} type="button" className={'btn' + (constructivo === x ? ' btn-primary' : '')} style={{ minHeight: 48, fontWeight: 800 }}
