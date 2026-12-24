@@ -76,6 +76,22 @@ describe('jornada especial 24/12 de 07:00 a 11:00', () => {
   })
 })
 
+describe('v2.90: pañol con el mismo horario que producción', () => {
+  it('un feriado completo no suma; los días normales siguen en 9 h (vie 8 h)', () => {
+    expect(minutosLaboralesLogistica(L(25, 0), L(26, 0))).toBe(480)
+    cargar()
+    expect(minutosLaboralesLogistica(L(25, 0), L(25, 23))).toBe(0)
+    expect(minutosLaboralesLogistica(L(23, 0), L(24, 0))).toBe(540)
+    // Pedido del 24 a las 10:00 resuelto el lunes 28 a las 08:00: 1 h + 1 h.
+    expect(minutosLaboralesLogistica(L(24, 10), L(28, 8))).toBe(120)
+  })
+  it('sábado de devolución: cuenta si se trabajó ese día, no si solo quedó abierto', () => {
+    expect(minutosLaboralesLogistica(L(26, 6), L(26, 10))).toBe(240)
+    expect(minutosLaboralesLogistica(L(25, 14), L(28, 8))).toBe(120)
+    expect(minutosLaboralesLogistica(L(19, 8), L(19, 12))).toBe(0) // sábado común
+  })
+})
+
 describe('bordes', () => {
   it('abre antes de lo normal si se carga así, y descuenta el almuerzo si la franja lo cruza', () => {
     setJornadasEspeciales([{ fecha: '2026-12-31', desde: '06:00', hasta: '13:00' }])

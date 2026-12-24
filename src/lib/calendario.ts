@@ -521,14 +521,18 @@ export interface ConfigTiempoNeto {
 // v2.43: desde el 1/11/2026 el pañol pasa al horario unificado de la empresa
 // (Lun-Jue 07:00-16:00, Vie 07:00-15:00). Antes de esa fecha se mide con el
 // horario viejo, para que los KPIs de logística de octubre no se muevan.
-// El sábado de devolución NO abre el pañol (el comunicado no lo incluye).
+// v2.90 (Lorenzo, 23/12/2026): "pañol mismo horario que producción". Cierra los
+// feriados cargados (antes los contaba como día normal) y abre el sábado de
+// devolución de horas con la misma regla de medición que la planta: solo si el
+// intervalo empieza o termina ese sábado.
 // v2.89: con jornada especial cierra toda la empresa, pañol incluido.
 function aperturaPanol(d: Date): number { return jornadaEspecialDe(d)?.iniMin ?? aperturaPanolNormal(d) }
-function aperturaPanolNormal(d: Date): number { return enHorarioUnificado(d) ? 7 * 60 : 8 * 60 }
+function aperturaPanolNormal(d: Date): number { return esSabadoDevolucion(d) ? SAB_APERTURA_MIN : enHorarioUnificado(d) ? 7 * 60 : 8 * 60 }
 // Cierre segun el dia (getDay(): 5 = viernes).
 export function cierrePanol(d: Date): number {
   const esp = jornadaEspecialDe(d)
   if (esp) return esp.finMin
+  if (esSabadoDevolucion(d)) return SAB_CIERRE_MIN
   const viernes = d.getDay() === 5
   if (enHorarioUnificado(d)) return viernes ? 15 * 60 : 16 * 60
   return viernes ? 16 * 60 : 17 * 60
@@ -543,7 +547,8 @@ export function minutosLaboralesLogistica(aIso?: string, bIso?: string): number 
   let guard = 0
   while (cursor < b && guard++ < 4000) {
     const dow = cursor.getDay()
-    if (dow === 0 || dow === 6) { // fin de semana -> saltar al lunes 08:00
+    const sabado = esSabadoDevolucion(cursor) && (mismoDia(cursor, a) || mismoDia(cursor, b))
+    if (dow === 0 || (dow === 6 && !sabado) || esFeriado(cursor)) { // cerrado -> día siguiente
       cursor.setDate(cursor.getDate() + 1); cursor.setHours(0, 0, 0, 0); continue
     }
     const logFin = cierrePanol(cursor)
