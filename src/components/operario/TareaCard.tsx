@@ -18,7 +18,8 @@ import { generarAvisoDesdeParada, esCausaMantenimiento } from '../../mantenimien
 import { noConformidadDesdeDefectoTarea, noConformidadDesdeParada, paradasCalidad } from '../../sgo/integraciones'
 import ChecklistCalidad, { type ResultadoChecklist } from '../../calidad/ChecklistCalidad'
 import { CIRCUITO_ENCARGADO, MARCA_CIRCUITO, esDefectoDePlanilla, formularioParaTarea, idControlTarea, textoDefecto, type ControlCalidad } from '../../calidad/controles'
-import type { FormularioId } from '../../calidad/formularios'
+import { constructivoDe, type FormularioId } from '../../calidad/formularios'
+import { defectoVaAlEncargado, paradaVaAlEncargado } from '../../calidad/circuitoRetrabajo'
 import { guardarControlCalidad } from '../../sync/syncEngine'
 import { ModalTarjetaOperario, useTarjetasBobina } from '../../calidad/TarjetaBobina'
 import { pideTarjeta, tarjetasDeTarea } from '../../calidad/bobinas'
@@ -153,7 +154,9 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
     setModal(false)
     const p = { id: crypto.randomUUID(), tareaId: tarea.id, causa, inicio: new Date().toISOString(), observacion: obs || undefined }
     await guardarTarea({ ...tarea, estado: 'pausada', paradas: [...tarea.paradas, p] })
-    if (paradasCalidad({ ...tarea, paradas: [p] }).length) {
+    // v2.91: los retrabajos ya no van directo a SGO. Le aparecen al encargado,
+    // que registra la causa y recién ahí los manda (ver calidad/circuitoRetrabajo).
+    if (paradasCalidad({ ...tarea, paradas: [p] }).length && !paradaVaAlEncargado(p)) {
       void noConformidadDesdeParada(tarea, p, usuario?.usuario ?? 'produccion')
     }
     // v1.66: puente Produccion -> Mantenimiento. La parada con causa mant_*
@@ -288,7 +291,8 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
     // v2.85: acá estaba el disparo automático a SGO. Si el defecto salió de una
     // planilla lo decide el encargado; el automático queda solo para los sectores
     // sin planilla ("¿la pieza está OK?"), que no tienen ese paso.
-    if (!ok && !esDefectoDePlanilla(defecto)) void noConformidadDesdeDefectoTarea(tareaFinalizada, usuario?.usuario ?? 'produccion')
+    // v2.91: ese también pasa primero por el encargado.
+    if (!ok && !esDefectoDePlanilla(defecto) && !defectoVaAlEncargado(tareaFinalizada)) void noConformidadDesdeDefectoTarea(tareaFinalizada, usuario?.usuario ?? 'produccion')
 
     // v1.37: PUENTE A LABORATORIO. Al finalizar una tarea de Montaje PO, el trafo
     // está terminado -> se crea automáticamente una tarea de ensayo (una sola vez).
@@ -610,6 +614,7 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
         <ChecklistCalidad
           formularioId={checklist.formularioId}
           elegirHerreria={checklist.elegirHerreria}
+          constructivo={constructivoDe(comp?.descripcion, tarea.modelo)}
           encabezado={detallePieza}
           quien={`Colaborador: ${responsable ?? usuario?.nombre ?? ''}`}
           textoGuardar="Guardar y finalizar"

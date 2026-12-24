@@ -126,6 +126,9 @@ export interface DatosRetrabajoSGO {
   verificadoEn?: string
   verificadoPor?: string
   mejoraEventoId?: string
+  /** v2.91: llegó completo desde el encargado (no lo abrió la parada sola). */
+  circuito?: 'encargado'
+  cerradoPorEncargado?: string
 }
 
 export interface DatosMejoraSGO {

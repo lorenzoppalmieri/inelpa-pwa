@@ -1038,6 +1038,13 @@ async function empujar(op: SyncOp): Promise<EmpujeResultado> {
         if (upd.error) return fallo('update evento_sgo', upd.error.message)
         if (!upd.data?.length) {
           const ins = await supabase.from('sgo_eventos').insert(row)
+          // v2.91: si una tablet con la versión vieja ya abrió ese caso sola, la
+          // base no admite otro con la misma parada. Lo que cargó el encargado
+          // (causa, solución, tiempo) no se puede perder: entra con clave propia.
+          if (ins.error && row.retrabajo?.circuito === 'encargado' && /idx_sgo_nc_(parada|defecto_final)_unica/.test(ins.error.message)) {
+            const otra = await supabase.from('sgo_eventos').insert({ ...row, parada_id: `rt_${row.id}`, retrabajo: { ...row.retrabajo, origen: 'parada_calidad' } })
+            return otra.error ? fallo('insert evento_sgo', otra.error.message) : OK_EMPUJE
+          }
           if (ins.error) return fallo('insert evento_sgo', ins.error.message)
         }
         return OK_EMPUJE

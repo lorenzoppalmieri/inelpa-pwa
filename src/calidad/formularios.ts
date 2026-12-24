@@ -377,6 +377,38 @@ export const FORMULARIOS_CALIDAD: Record<FormularioId, FormularioCalidad> = {
   },
 }
 
+// ============================================================
+// v2.91 — LLENADO INTEGRAL O CON TANQUE: qué puntos van en cada uno.
+//
+// Un trafo es una cosa o la otra, y el catálogo lo dice en el nombre ("Tapa
+// Distribucion con Tanque Expansion", "TTD … - Llenado Integral - …"). Los
+// puntos de la otra variante salen marcados N/A solos; se pueden cambiar.
+// Solo están los que la planilla separa por escrito (Herrería) y el visor con
+// su nivel de aceite, que es del tanque.
+// ============================================================
+export type Constructivo = 'llenado_integral' | 'tanque'
+export const CONSTRUCTIVO_LABEL: Record<Constructivo, string> = { llenado_integral: 'Llenado Integral', tanque: 'Con tanque' }
+
+const NO_VA: Partial<Record<FormularioId, Record<Constructivo, string[]>>> = {
+  herr_tapa_tanque: {
+    llenado_integral: ['4.1.9 a', '4.1.9 b', '4.1.9 c', '4.1.9 d'],
+    tanque: ['4.1.8 a', '4.1.8 b'],
+  },
+  final_dist: { llenado_integral: ['4.3.12 a', '4.3.12 b'], tanque: [] },
+}
+
+/** Lee la variante del nombre. Manda el primer texto que la diga. */
+export function constructivoDe(...textos: (string | undefined)[]): Constructivo | undefined {
+  for (const t of textos) {
+    if (/llenado\s+integral/i.test(t ?? '')) return 'llenado_integral'
+    if (/tanque/i.test(t ?? '')) return 'tanque'
+  }
+  return undefined
+}
+
+export const dependeDelConstructivo = (id: FormularioId | undefined): boolean => !!id && !!NO_VA[id]
+export const noVaEn = (id: FormularioId, c: Constructivo): string[] => NO_VA[id]?.[c] ?? []
+
 export function formularioPorId(id: string | undefined): FormularioCalidad | undefined {
   return id ? FORMULARIOS_CALIDAD[id as FormularioId] : undefined
 }

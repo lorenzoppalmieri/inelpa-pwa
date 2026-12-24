@@ -7,6 +7,7 @@ import { guardarControlCalidad } from '../sync/syncEngine'
 import type { DespachoTrafo } from '../types'
 import { fechaCorta, hhmm } from '../lib/time'
 import ChecklistCalidad, { type ResultadoChecklist } from './ChecklistCalidad'
+import { constructivoDe } from './formularios'
 import { ETAPA_FINAL_LABEL, formularioFinal, idControlFinal, type ControlCalidad } from './controles'
 
 // ============================================================
@@ -67,6 +68,7 @@ export default function ControlFinalDespacho({ despacho: d }: { despacho: Despac
       {abierto === 'hacer' && (
         <ChecklistCalidad
           formularioId={formularioFinal(linea)}
+          constructivo={constructivoDe(d.modelo, d.tipo)}
           encabezado={encabezado}
           quien={`${ETAPA_FINAL_LABEL.pt}: ${usuario?.nombre ?? ''}`}
           textoGuardar="Guardar control"

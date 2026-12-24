@@ -1,5 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react'
-import { FORMULARIOS_CALIDAD, itemsDe, type CampoCalidad, type FormularioCalidad, type FormularioId, type ItemCalidad } from './formularios'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { CONSTRUCTIVO_LABEL, dependeDelConstructivo, FORMULARIOS_CALIDAD, itemsDe, noVaEn, type CampoCalidad, type Constructivo, type FormularioCalidad, type FormularioId, type ItemCalidad } from './formularios'
 import {
   faltantes, resumenControl, respuestaEfectiva, respuestasFinales,
   type ItemNo, type RespuestaCalidad, type RespuestaItem,
@@ -34,9 +34,9 @@ const BOTONES: { r: RespuestaItem; label: string; on: string; fg: string }[] = [
 
 export default function ChecklistCalidad({
   formularioId, elegirHerreria = false, encabezado, quien, inicial, textoGuardar, soloLectura = false,
-  onGuardar, onCancelar,
+  constructivo: constructivoInicial, onGuardar, onCancelar,
 }: {
-  formularioId?: FormularioId | 'ident_bobina'
+  formularioId?: FormularioId | 'ident_bobina' | 'retrabajo'
   /** Soldadura Distribución con pieza no identificada: primero se elige tapa/tanque o cuba. */
   elegirHerreria?: boolean
   encabezado?: ReactNode
@@ -45,14 +45,32 @@ export default function ChecklistCalidad({
   inicial?: { respuestas: Record<string, RespuestaCalidad>; datos: Record<string, string> }
   textoGuardar: string
   soloLectura?: boolean
+  /** v2.91: Llenado Integral o con tanque, si se pudo leer del modelo. */
+  constructivo?: Constructivo
   onGuardar?: (r: ResultadoChecklist) => void | Promise<void>
   onCancelar: () => void
 }) {
-  const [elegido, setElegido] = useState<FormularioId | undefined>(formularioId === 'ident_bobina' ? undefined : formularioId)
+  const [elegido, setElegido] = useState<FormularioId | undefined>(formularioId === 'ident_bobina' || formularioId === 'retrabajo' ? undefined : formularioId)
   const [respuestas, setRespuestas] = useState<Record<string, RespuestaCalidad>>(inicial?.respuestas ?? {})
   const [datos, setDatos] = useState<Record<string, string>>(inicial?.datos ?? {})
   const [guardando, setGuardando] = useState(false)
   const f = elegido ? FORMULARIOS_CALIDAD[elegido] : undefined
+
+  // v2.91: los puntos de la otra variante (Llenado Integral / con tanque) salen
+  // en N/A. Si el modelo no lo dice, lo elige quien completa la planilla.
+  const [constructivo, setConstructivo] = useState<Constructivo | undefined>(constructivoInicial)
+  const pideConstructivo = !soloLectura && dependeDelConstructivo(elegido)
+  const noVan = pideConstructivo && elegido && constructivo ? noVaEn(elegido, constructivo) : []
+  useEffect(() => {
+    if (!pideConstructivo || !elegido || !constructivo) return
+    const otros = noVaEn(elegido, constructivo === 'tanque' ? 'llenado_integral' : 'tanque')
+    setRespuestas((prev) => {
+      const n = { ...prev }
+      for (const cod of otros) if (n[cod]?.r === 'na') delete n[cod]
+      for (const cod of noVaEn(elegido, constructivo)) n[cod] = { r: 'na' }
+      return n
+    })
+  }, [pideConstructivo, elegido, constructivo])
 
   const falta = useMemo(() => (f ? faltantes(f, respuestas, datos) : []), [f, respuestas, datos])
   const resumen = useMemo(() => (f ? resumenControl(f, respuestas, datos) : null), [f, respuestas, datos])
@@ -132,6 +150,7 @@ export default function ChecklistCalidad({
         }}>
           <div style={{ flex: 1, minWidth: 220, fontSize: '.95rem' }}>
             <strong style={{ color: 'var(--texto-tenue)', marginRight: 6 }}>{it.cod})</strong>{it.texto}
+            {r === 'na' && constructivo && noVan.includes(it.cod) && <span className="meta"> · no va en {CONSTRUCTIVO_LABEL[constructivo]}</span>}
           </div>
           {it.medicion ? (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -188,6 +207,17 @@ export default function ChecklistCalidad({
         </div>
 
         <div className="modal-cuerpo">
+          {pideConstructivo && (
+            <div className="field">
+              <label>{constructivo ? 'Tipo de transformador' : '¿Es Llenado Integral o con tanque? *'}</label>
+              <div className="row-actions">
+                {(['llenado_integral', 'tanque'] as const).map((x) => (
+                  <button key={x} type="button" className={'btn' + (constructivo === x ? ' btn-primary' : '')} style={{ minHeight: 48, fontWeight: 800 }}
+                    aria-pressed={constructivo === x} onClick={() => setConstructivo(x)}>{CONSTRUCTIVO_LABEL[x]}</button>
+                ))}
+              </div>
+            </div>
+          )}
           {f.campos.length > 0 && (
             <div className="form-grid" style={{ marginBottom: 8 }}>
               {f.campos.filter((c) => !c.debajoDe).map((c) => (

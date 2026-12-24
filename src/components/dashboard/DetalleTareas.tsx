@@ -11,6 +11,7 @@ import { exportarDetalleTareasCSV } from '../../lib/export'
 import { db } from '../../db/dexie'
 import { useAuth } from '../../auth/AuthContext'
 import { noConformidadDesdeParada, paradasCalidad } from '../../sgo/integraciones'
+import { paradaVaAlEncargado } from '../../calidad/circuitoRetrabajo'
 import { guardarTarea } from '../../sync/syncEngine'
 import FiltrosMovil from '../ui/FiltrosMovil'
 
@@ -78,7 +79,7 @@ export default function DetalleTareas({ tareas, nombreOperario, nombreMaquina, h
     setCreandoNC(t.id)
     let creadas = 0
     // v1.91: las descartadas a propósito no se convierten en NC.
-    for (const p of paradasCalidad(t).filter((x) => !x.ncDescartada)) {
+    for (const p of paradasCalidad(t).filter((x) => !x.ncDescartada && !paradaVaAlEncargado(x))) {
       const r = await noConformidadDesdeParada(t, p, usuario?.usuario ?? 'planificador')
       if (r.creado) creadas++
     }
@@ -281,10 +282,12 @@ export default function DetalleTareas({ tareas, nombreOperario, nombreMaquina, h
                   descartada: !!p.ncDescartada,
                   motivo: p.ncMotivoDescarte ?? '',
                   descartadaPor: p.ncDescartadaPor ?? '',
+                  // v2.91: lo cierra el encargado en Calidad › Retrabajos.
+                  encargado: paradaVaAlEncargado(p),
                 }
               })
               // Pendientes = ni convertidas en NC ni descartadas a propósito.
-              const pendientes = detalleNC.filter((d) => !d.ya && !d.descartada).length
+              const pendientes = detalleNC.filter((d) => !d.ya && !d.descartada && !d.encargado).length
               const resueltas = detalleNC.length - pendientes
               // Tooltip con todo el detalle (la celda muestra sólo lo esencial).
               const tituloNC = detalleNC.map((d) =>
@@ -335,6 +338,8 @@ export default function DetalleTareas({ tareas, nombreOperario, nombreMaquina, h
                                 <em className="nc-descarte">Sin NC: {d.motivo || 'sin motivo'}{d.descartadaPor ? ` · ${d.descartadaPor}` : ''}</em>
                                 {!soloLectura && <button className="nc-link" onClick={() => void reactivarNC(r.t, d.id)}>↺ reactivar</button>}
                               </span>
+                            ) : !d.ya && d.encargado ? (
+                              <span className="nc-acciones"><em className="nc-descarte">lo cierra el encargado</em></span>
                             ) : !d.ya && !soloLectura && (
                               <span className="nc-acciones">
                                 <button className="nc-link" onClick={() => { setMotivoDescarte(''); setDescartando({ t: r.t, paradaId: d.id, label: d.label }) }}>

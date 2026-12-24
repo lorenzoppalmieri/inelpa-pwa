@@ -4,7 +4,7 @@ import { db } from '../db/dexie'
 import { useAuth } from '../auth/AuthContext'
 import { sectorById, operariosParaSector, maquinaSirveSector, type Tarea } from '../types'
 import { fechaCorta, hhmm } from '../lib/time'
-import { crearRetrabajo } from './crearRetrabajo'
+import { crearRetrabajo, esPorNoDePlanilla } from './crearRetrabajo'
 import type { ControlCalidad } from './controles'
 
 // ============================================================
@@ -47,17 +47,13 @@ export default function ModalRetrabajo({ origen, control, motivoInicial = '', on
   async function confirmar() {
     if (!listo || !usuario) return
     setGuardando(true)
-    // Dónde se detectó: si la pieza es de un sector del encargado, ahí; si la
-    // recibió de otra área, en la suya.
-    const misSectores = usuario.sectores ?? []
-    const deteccion = misSectores.includes(origen.sectorId) ? origen.sectorId : misSectores[0]
     await crearRetrabajo({
-      origen, motivo, control, usuario: usuario.usuario, sectorDeteccion: deteccion,
+      origen, motivo, control, usuario: usuario.usuario,
       asignacion: { operarioId: operarioId || undefined, maquinaId, estandarMin: min },
     })
     setGuardando(false)
     const quien = usuarios.find((u) => u.id === operarioId)?.nombre ?? 'sin colaborador'
-    onHecho(`Retrabajo creado para ${quien} en ${sector?.nombre ?? origen.sectorId}. Ya le aparece en la tablet y quedó registrado en SGO.`)
+    onHecho(`Retrabajo creado para ${quien} en ${sector?.nombre ?? origen.sectorId}. Ya le aparece en la tablet.${esPorNoDePlanilla(control) ? '' : ' Cuando lo termine, cerralo en Retrabajos con la causa.'}`)
   }
 
   return (
@@ -98,7 +94,10 @@ export default function ModalRetrabajo({ origen, control, motivoInicial = '', on
             </div>
           </div>
           <div className="meta" style={{ marginTop: 8 }}>
-            Se crea una tarea de retrabajo (reparación) con prioridad 1 en {sector?.nombre ?? 'el sector'} y se abre el retrabajo en SGO.
+            Se crea una tarea de retrabajo (reparación) con prioridad 1 en {sector?.nombre ?? 'el sector'}.{' '}
+            {esPorNoDePlanilla(control)
+              ? 'Es por un No de la planilla: lo resolvés vos y no va a SGO.'
+              : 'Cuando lo termine, lo cerrás en Retrabajos con la causa y va a SGO.'}{' '}
             La tarea original no se modifica.
           </div>
         </div>

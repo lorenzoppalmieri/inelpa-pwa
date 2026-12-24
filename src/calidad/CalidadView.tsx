@@ -9,12 +9,13 @@ import { componentePorCodigo } from '../data/catalogo'
 import { fechaCorta, hhmm } from '../lib/time'
 import { PERIODOS_HISTORIAL, rangoReporte, enRango, type PeriodoReporte } from '../lib/periodoReporte'
 import ChecklistCalidad, { type ResultadoChecklist } from './ChecklistCalidad'
-import { FORMULARIOS_CALIDAD, formularioPorId, itemsDe, type FormularioId } from './formularios'
+import { constructivoDe, FORMULARIOS_CALIDAD, formularioPorId, itemsDe, type FormularioId } from './formularios'
 import {
   ETAPA_FINAL_LABEL, formularioFinal, idControlFinal, idControlTarea, porValidar,
-  aplicarDecisiones, enRetrabajo, type ControlCalidad, type DecisionNo,
+  aplicarDecisiones, enRetrabajo, FORM_RETRABAJO, type ControlCalidad, type DecisionNo,
 } from './controles'
 import ModalRetrabajo from './ModalRetrabajo'
+import RetrabajosEncargado, { abiertos, useRetrabajosEncargado } from './RetrabajosEncargado'
 import { motivoDesdeNoItems, SECTORES_CON_RETRABAJO } from './retrabajo'
 import { ModalControlBobina, VistaRenglones } from './TarjetaBobina'
 import { esTarjetaBobina, estadoBobina, pideTarjeta, tarjetasDeTarea, ESTADO_BOBINA_LABEL } from './bobinas'
@@ -26,16 +27,18 @@ import { cantidadTarea } from './bobinasEsperadas'
 //  · v2.85: un No del colaborador ya no abre SGO solo. Al validar, el encargado
 //    decide punto por punto si va a retrabajo o queda solo como observación.
 //    Las planillas de Montaje entran en "Por validar" solo si tienen algún No.
-//  · Por validar: los controles de Herrería y de Lavado/Pintura llevan la
-//    firma del Encargado de Herrería. Acá los revisa y los firma.
+//  · Por revisar (v2.91): solo las planillas con algún No. Las secciones las
+//    controla el operario; el encargado resuelve los No y eso NO va a SGO.
+//  · Retrabajos (v2.91): los que marcaron los operarios y los que detecta el
+//    encargado. Registra causa y solución, y de ahí va completo a SGO.
 //  · Control final: la hoja 2 de Montaje, por trafo. Columna del Encargado de
 //    Montaje (la de Producto Terminado se hace desde la ficha de Despacho).
 //  · Registro: todas las planillas completadas, con búsqueda y detalle.
 //  · Piezas terminadas (v2.82): cualquier semielaborado terminado, propio o
 //    recibido de otra área, para mandarlo a retrabajo si viene con problemas.
 //  · "Retrabajo" (v2.82): además de firmar, el encargado puede mandar la pieza
-//    a corregir. Crea una tarea de reparación para quien la fabricó y abre el
-//    retrabajo en SGO (ver calidad/retrabajo.ts).
+//    a corregir. Crea una tarea de reparación para quien la fabricó
+//    (ver calidad/retrabajo.ts).
 //
 // Un encargado ve lo de SUS sectores; planificación y super admin, todo.
 // ============================================================
@@ -44,7 +47,7 @@ import { cantidadTarea } from './bobinasEsperadas'
  *  no aparecen como pendientes (no tendría sentido controlarlos ahora). */
 export const INICIO_CONTROL_FINAL = '2026-12-15'
 
-type Sub = 'validar' | 'final' | 'registro' | 'piezas' | 'bobinas'
+type Sub = 'validar' | 'retrabajos' | 'final' | 'registro' | 'piezas' | 'bobinas'
 type PeriodoPiezas = '7d' | 'mes_actual' | 'mes_anterior'
 
 const nNA = (c: ControlCalidad) => Object.values(c.respuestas).filter((x) => x.r === 'na').length
@@ -69,14 +72,15 @@ export function listaNo(c: ControlCalidad) {
     .map((it) => ({ cod: it.cod, texto: it.texto, obs: c.respuestas[it.cod]?.obs ?? (it.medicion ? `medido ${c.datos[it.medicion.campo] ?? '—'} ${it.medicion.unidad}` : undefined), dec: c.respuestas[it.cod]?.dec, decObs: c.respuestas[it.cod]?.decObs }))
 }
 
-export default function CalidadView() {
+export default function CalidadView({ subInicial = 'validar' }: { subInicial?: 'validar' | 'retrabajos' }) {
   const { usuario } = useAuth()
   const todos = esSuperAdmin(usuario) || usuario?.rol === 'planificador'
   const misSectores = new Set<SectorId>(usuario?.sectores ?? [])
   const controles = useLiveQuery(() => db.controlesCalidad.toArray(), []) ?? []
   const fichasLab = useLiveQuery(() => db.laboratorio.toArray(), []) ?? []
 
-  const [sub, setSub] = useState<Sub>('validar')
+  const [sub, setSub] = useState<Sub>(subInicial)
+  const nRetrabajos = abiertos(useRetrabajosEncargado()).length
   const [viendo, setViendo] = useState<ControlCalidad | null>(null)
   const [validando, setValidando] = useState<{ id: string; obs: string; dec: Record<string, { dec?: DecisionNo; decObs?: string }> } | null>(null)
   const [haciendoFinal, setHaciendoFinal] = useState<TareaLaboratorio | null>(null)
@@ -128,7 +132,7 @@ export default function CalidadView() {
     const q = buscar.trim().toLowerCase()
     return controles
       .filter(esMio)
-      .filter((c) => !esTarjetaBobina(c))
+      .filter((c) => !esTarjetaBobina(c) && c.formulario !== FORM_RETRABAJO)
       .filter((c) => enRango(c.completadoEn ?? c.actualizado, r.desde, r.hasta))
       .filter((c) => filtroForm === 'todos' || c.formulario === filtroForm)
       .filter((c) => !q || `${c.modelo ?? ''} ${c.nroSerie ?? ''} ${c.ot ?? ''} ${c.completadoPor ?? ''}`.toLowerCase().includes(q))
@@ -228,7 +232,8 @@ export default function CalidadView() {
     <div>
       <div className="section-title" style={{ margin: '4px 0 12px' }}>Controles de calidad</div>
       <div className="tabs" style={{ marginBottom: 12 }}>
-        <button className={'tab' + (sub === 'validar' ? ' active' : '')} onClick={() => setSub('validar')}>Por validar ({pendientesValidar.length})</button>
+        <button className={'tab' + (sub === 'validar' ? ' active' : '')} onClick={() => setSub('validar')}>Por revisar ({pendientesValidar.length})</button>
+        <button className={'tab' + (sub === 'retrabajos' ? ' active' : '')} onClick={() => setSub('retrabajos')}>Retrabajos ({nRetrabajos})</button>
         <button className={'tab' + (sub === 'final' ? ' active' : '')} onClick={() => setSub('final')}>Control final ({nFinalPend})</button>
         <button className={'tab' + (sub === 'registro' ? ' active' : '')} onClick={() => setSub('registro')}>Registro</button>
         <button className={'tab' + (sub === 'piezas' ? ' active' : '')} onClick={() => setSub('piezas')}>Piezas terminadas</button>
@@ -236,9 +241,11 @@ export default function CalidadView() {
       </div>
       {msg && <div className="card" style={{ borderLeft: '4px solid var(--azul-claro)' }}><div className="meta" style={{ fontWeight: 700 }}>{msg}</div></div>}
 
-      {/* ---------- POR VALIDAR ---------- */}
+      {sub === 'retrabajos' && <RetrabajosEncargado />}
+
+      {/* ---------- POR REVISAR ---------- */}
       {sub === 'validar' && (pendientesValidar.length === 0
-        ? <div className="empty">No hay controles esperando tu firma.</div>
+        ? <div className="empty">No hay planillas con puntos en No para revisar.</div>
         : pendientesValidar.map((c) => {
           const nos = listaNo(c)
           const abierto = validando?.id === c.id
@@ -371,9 +378,9 @@ export default function CalidadView() {
                     <div className="meta">{pieza(c)}</div>
                     <div className="meta">
                       {c.completadoPor ?? '—'} · {fechaHora(c.completadoEn)}
-                      {(formularioPorId(c.formulario)?.requiereValidacion || c.validadoEn || porValidar(c)) && (c.validadoEn
+                      {(c.validadoEn || porValidar(c)) && (c.validadoEn
                         ? <> · firmó <strong>{c.validadoPor}</strong> {fechaHora(c.validadoEn)}</>
-                        : <strong style={{ color: 'var(--naranja)' }}> · sin firma del encargado</strong>)}
+                        : <strong style={{ color: 'var(--naranja)' }}> · falta que lo revise el encargado</strong>)}
                     </div>
                   </div>
                   {chipResultado(c)}
@@ -408,7 +415,7 @@ export default function CalidadView() {
         <>
           <div className="meta" style={{ marginBottom: 8 }}>
             Semielaborados terminados. Si una pieza tuya o una que recibiste de otra área viene con problemas,
-            mandala a retrabajo: le llega a quien la fabricó y queda registrado en SGO.
+            mandala a retrabajo: le llega a quien la fabricó. Cuando la corrige, cerrala en Retrabajos con la causa y va a SGO.
           </div>
           <div className="filtros">
             <input className="input" value={buscarPiezas} onChange={(e) => setBuscarPiezas(e.target.value)}
@@ -550,6 +557,7 @@ export default function CalidadView() {
       {haciendoFinal && (
         <ChecklistCalidad
           formularioId={formularioFinal(haciendoFinal.linea)}
+          constructivo={constructivoDe(haciendoFinal.modelo)}
           encabezado={<div className="meta"><strong>{haciendoFinal.modelo}</strong>{haciendoFinal.nroSerie ? ` · Serie ${haciendoFinal.nroSerie}` : ''} · {haciendoFinal.cliente || 'Stock'}{haciendoFinal.ot ? ` · OF ${haciendoFinal.ot}` : ''}</div>}
           quien={`${ETAPA_FINAL_LABEL.montaje}: ${usuario?.nombre ?? ''}`}
           textoGuardar="Guardar control final"
