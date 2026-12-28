@@ -25,6 +25,9 @@ export interface DepsMovimientos {
   /** v2.93: OF que el worker tiene que leer de SAP (componentes manuales con lote). */
   ofsALeer?: (limite: number) => Promise<unknown>
   guardarComponentes?: (docEntry: number, lineas: Array<Record<string, unknown>>) => Promise<unknown>
+  /** v2.96: códigos de receta sin descripción, y las que el worker leyó de SAP. */
+  nombresFaltantes?: () => Promise<unknown>
+  guardarNombres?: (nombres: Record<string, string>) => Promise<unknown>
   log?: (linea: string) => void
 }
 
@@ -134,6 +137,15 @@ export function crearHandlerMovimientos(deps: DepsMovimientos) {
           return [{ linea: Number(r.linea) || 0, itemCode: r.itemCode.slice(0, 50), nombre: txt(r.nombre, 200), porUnidad, uom: txt(r.uom, 30), almacen: txt(r.almacen, 20) }]
         })
         return json(200, (await deps.guardarComponentes(doc, lineas)) ?? { ok: true })
+      }
+      if (body.accion === 'nombres_faltantes' && deps.nombresFaltantes) {
+        return json(200, { ok: true, codigos: (await deps.nombresFaltantes()) ?? [] })
+      }
+      if (body.accion === 'nombres' && deps.guardarNombres) {
+        const x = body.nombres
+        if (x === null || typeof x !== 'object' || Array.isArray(x)) return json(400, { ok: false, error: '"nombres" tiene que ser un objeto { codigo: descripcion }.' })
+        const limpio = Object.fromEntries(Object.entries(x).filter(([k, v]) => k.length <= 50 && typeof v === 'string' && v.trim()).slice(0, 500)) as Record<string, string>
+        return json(200, (await deps.guardarNombres(limpio)) ?? { ok: true })
       }
       return json(400, { ok: false, error: '"accion" tiene que ser "tomar" o "resultado".' })
     } catch (e) {

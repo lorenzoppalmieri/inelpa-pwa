@@ -43,6 +43,16 @@ Deno.serve(
       if (error) throw new Error(error.message)
       return data
     },
+    nombresFaltantes: async () => {
+      const { data, error } = await supabase.rpc('sap_nombres_faltantes', { p_limite: 100 })
+      if (error) throw new Error(error.message)
+      return data
+    },
+    guardarNombres: async (nombres) => {
+      const { data, error } = await supabase.rpc('sap_nombres_guardar', { p: nombres })
+      if (error) throw new Error(error.message)
+      return data
+    },
     log: (linea) => console.log(linea),
   }),
 )

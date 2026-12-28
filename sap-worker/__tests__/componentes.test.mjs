@@ -22,3 +22,15 @@ describe('componentes manuales con lote de una OF', () => {
     expect(await leerComponentes(sap({ status: 200, data: { ProductionOrderLines: OF } }, 500), 1, new Map())).toBeNull()
   })
 })
+
+describe('v2.96: descripciones que faltan', () => {
+  it('guarda las que hay, no vuelve a pedir las que SAP no conoce y corta si SAP se cae', async () => {
+    const { leerNombres } = await import('../componentes.mjs')
+    const pedidos = []; const no = new Set()
+    const r = { A: { status: 200, data: { ItemName: ' Chapa Negra ' } }, B: { status: 404 }, C: { status: 0 }, D: { status: 200, data: { ItemName: 'x' } } }
+    const sl = { pedir: async (_m, ruta) => { const c = ruta[8]; pedidos.push(c); return r[c] } }
+    expect(await leerNombres(sl, ['A', 'B', 'C', 'D'], no)).toEqual({ A: 'Chapa Negra' })
+    await leerNombres(sl, ['B'], no)
+    expect(pedidos).toEqual(['A', 'B', 'C'])
+  })
+})

@@ -33,3 +33,20 @@ export async function leerComponentes(sl, docEntry, cache) {
   }
   return out
 }
+
+/**
+ * v2.96: descripción de los insumos que SAP no manda como artículo.
+ * @param sinNombre Set de códigos que SAP no conoce: no se vuelven a pedir.
+ * @returns { codigo: descripcion } con lo que se pudo leer
+ */
+export async function leerNombres(sl, codigos, sinNombre) {
+  const out = {}
+  for (const c of codigos) {
+    if (sinNombre.has(c)) continue
+    const r = await sl.pedir('GET', `/Items('${encodeURIComponent(String(c).replace(/'/g, "''"))}')?$select=ItemCode,ItemName`)
+    if (r.status === 200 && String(r.data?.ItemName ?? '').trim()) out[c] = String(r.data.ItemName).trim()
+    else if (r.status === 200 || r.status === 404) sinNombre.add(c)
+    else break                                  // SAP no contesta: se sigue en la próxima
+  }
+  return out
+}

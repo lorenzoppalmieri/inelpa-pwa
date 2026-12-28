@@ -23,14 +23,14 @@ import { fileURLToPath } from 'node:url'
 import { ServiceLayer } from './serviceLayer.mjs'
 import { explicarError } from './logica.mjs'
 import { tomarCandado } from './candado.mjs'
-import { leerComponentes } from './componentes.mjs'
+import { leerComponentes, leerNombres } from './componentes.mjs'
 import { procesar } from './proceso.mjs'
 
 const DIR = path.dirname(fileURLToPath(import.meta.url))
 const ARGS = new Set(process.argv.slice(2))
 // Versión del código del worker: sale en la primera línea del log para saber
 // qué código está corriendo (un worker abierto desde antes sigue con el viejo).
-const VERSION_WORKER = '2.95 (28/12: la emisión sale al entregar)'
+const VERSION_WORKER = '2.96 (28/12: completa las descripciones que faltan)'
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ---------------- configuración y log ----------------
@@ -139,6 +139,22 @@ async function leerOfs(cfg, sl, log) {
   if (n) log(`Componentes manuales leídos de SAP: ${n} OF.`)
 }
 
+// v2.96: completa las descripciones que faltan. Cada 10 minutos.
+const sinNombre = new Set()
+let proximosNombres = 0
+async function completarNombres(cfg, sl, log) {
+  if (Date.now() < proximosNombres) return
+  proximosNombres = Date.now() + 10 * 60 * 1000
+  const t = await puente(cfg, { accion: 'nombres_faltantes' })
+  const codigos = t.status === 200 && Array.isArray(t.data?.codigos) ? t.data.codigos : []
+  const nombres = await leerNombres(sl, codigos, sinNombre)
+  sl.tomarTraza()
+  const n = Object.keys(nombres).length
+  if (!n) return
+  const g = await puente(cfg, { accion: 'nombres', nombres })
+  log(g.status === 200 ? `Descripciones de materiales completadas desde SAP: ${n}.` : `No se pudieron guardar las descripciones (HTTP ${g.status}).`)
+}
+
 async function probarConexion(cfg, sl, log) {
   log(`Worker ${VERSION_WORKER}`)
   log('1) Supabase (Edge Function sap-movimientos)...')
@@ -198,7 +214,7 @@ async function main() {
     try {
       // Mientras haya trabajo, sigue sin esperar; si no, duerme el intervalo.
       const n = await pasada(cfg, sl, log)
-      if (n === 0) await leerOfs(cfg, sl, log)
+      if (n === 0) { await leerOfs(cfg, sl, log); await completarNombres(cfg, sl, log) }
       if (n === 0) await espera(cfg.intervaloSegundos * 1000)
     } catch (e) {
       log(`Error inesperado: ${e instanceof Error ? e.message : String(e)}`)
