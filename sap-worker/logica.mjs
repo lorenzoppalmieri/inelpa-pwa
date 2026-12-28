@@ -185,6 +185,9 @@ export function lineaDeOf(of, n) {
     ?? lineas[n - 1] ?? null
 }
 
+const LOTE_INEXISTENTE = /Batch\/serial number (.+?) selected.*does not exist/i
+export const loteInexistente = (r) => LOTE_INEXISTENTE.test(String(errorSap(r?.data).mensaje ?? ''))
+
 /** SAP no deja contabilizar con una fecha anterior al último documento de la serie (10000431). */
 export function esFechaAnterior(r) {
   return /10000431|later posting date/i.test(String(errorSap(r?.data).mensaje ?? ''))
@@ -232,10 +235,11 @@ export function mensajeClaro(r, ctx = {}) {
 
   // El lote cargado no existe en SAP. (28/12, OF 1122: SAP usa el mismo código
   // -5002 que para la falta de stock, así que manda el texto.)
-  const lm = /Batch\/serial number (.+?) selected.*does not exist/i.exec(txt)
+  const lm = LOTE_INEXISTENTE.exec(txt)
   if (lm) {
+    const hay = !ctx.lotesSap ? '' : ctx.lotesSap.length ? ` Lotes cargados en SAP: ${ctx.lotesSap.join(', ')}.` : ' SAP no tiene ningún lote cargado para ese artículo.'
     const art = ctx.emision ? conNombre(ctx.emision.itemCode, ctx.emision.nombre) : mov.itemCode ?? 'ese artículo'
-    return `El lote "${lm[1]}" de ${art} no existe en SAP. Corregir el número de lote${ctx.etapa === 'emision' ? ' en Logística: se manda solo al guardarlo' : ' y Reintentar'}.`
+    return `El lote "${lm[1]}" de ${art} no existe en SAP. Corregir el número de lote${ctx.etapa === 'emision' ? ' en Logística: se manda solo al guardarlo' : ' y Reintentar'}.${hay}`
   }
 
   // Recibo: SAP consume los componentes AUTOMÁTICOS y a uno le falta stock.

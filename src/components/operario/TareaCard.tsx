@@ -91,6 +91,10 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
   const reqLote = requiereLote(tarea, orden, articulo)
   const [lote, setLote] = useState(tarea.loteProducido ?? '')
   const [errLote, setErrLote] = useState('')
+  // v3.00: en bobinado el CÓDIGO DE BOBINA es el lote (Lorenzo, 28/12/2026): se
+  // carga una sola vez, en ese casillero, y es el lote con el que entra a SAP.
+  const loteEsCodigo = reqLote && !!reqBob?.codigo
+  const loteActual = loteEsCodigo ? codBob : lote
   const [asignando, setAsignando] = useState(false)
 
   /** Asigna (o desasigna) el responsable REAL de la tarea. Escribe en Dexie y
@@ -249,8 +253,8 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
     // v2.70: lote de la pieza, obligatorio si el artículo maneja lote en SAP.
     let loteProducido = tarea.loteProducido
     if (reqLote) {
-      const v = validarLote(lote)
-      if (!v.ok) { setErrLote(v.error); window.alert(v.error); return }
+      const v = validarLote(loteActual)
+      if (!v.ok) { (loteEsCodigo ? setErrBob : setErrLote)(v.error); window.alert(v.error); return }
       setErrLote('')
       loteProducido = v.lote
     }
@@ -381,9 +385,10 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
       {cant > 1 && <div>Cantidad: <strong>{cant} unidades</strong></div>}
       {tarea.nroTransformador && <div>N° transformador: <strong>{tarea.nroTransformador}</strong></div>}
       {/* v2.70: el lote, para que el operario lo confirme antes de cerrar. */}
-      {reqLote && (lote.trim()
-        ? <div>Lote: <strong>{lote.trim()}</strong></div>
-        : <div style={{ color: 'var(--rojo)', fontWeight: 700 }}>⚠ Falta cargar el número de lote</div>)}
+      {/* v3.00: el lote se carga al terminar; reclamarlo al INICIAR confundía. */}
+      {reqLote && (loteActual.trim()
+        ? <div>Lote: <strong>{loteActual.trim()}</strong></div>
+        : confirmar === 'finalizar' && <div style={{ color: 'var(--rojo)', fontWeight: 700 }}>⚠ Falta cargar el número de lote</div>)}
       <div className="meta">{sector.nombre}{responsable ? ` · ${responsable}` : ''}</div>
     </>
   )
@@ -471,8 +476,8 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
             )}
             {reqBob.codigo && (
               <div className="field">
-                <label>Codigo de bobina</label>
-                <input className="input" value={codBob} onChange={(e) => setCodBob(e.target.value)} placeholder="BAT-315-001" />
+                <label>{loteEsCodigo ? 'Código de bobina (lote)' : 'Código de bobina'}</label>
+                <input className="input" value={codBob} onChange={(e) => setCodBob(e.target.value)} placeholder="BAT-315-001" maxLength={MAX_LOTE} autoCapitalize="characters" />
               </div>
             )}
           </div>
@@ -481,7 +486,7 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
       )}
 
       {/* v2.70: lote de la pieza (obligatorio para finalizar si el artículo maneja lote en SAP). */}
-      {reqLote && (tarea.estado === 'en_proceso' || tarea.estado === 'pausada') && (
+      {reqLote && !loteEsCodigo && (tarea.estado === 'en_proceso' || tarea.estado === 'pausada') && (
         <div className="bobinado-box">
           <div className="field">
             <label>N° de lote de la pieza que fabricaste (obligatorio para finalizar)</label>

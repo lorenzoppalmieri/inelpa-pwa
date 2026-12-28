@@ -7,7 +7,7 @@
 // ============================================================
 import {
   armarEmision, armarRecibo, clasificarError, comentarioEmision, comentarioRecibo, consumoAutomatico, errorSap, esFechaAnterior,
-  estadoOfEnPalabras, explicarError, filtroComentario, hoyArgentina, mensajeClaro, planEmisiones,
+  estadoOfEnPalabras, explicarError, filtroComentario, hoyArgentina, loteInexistente, mensajeClaro, planEmisiones,
 } from './logica.mjs'
 
 /** Busca un documento por su comentario. Devuelve {DocEntry, DocNum} o null. Tira si no pudo consultar. */
@@ -98,7 +98,15 @@ async function procesarEmision(sl, mov, log) {
   if (!lotes.length) return error('FALTA_LOTE', `Falta el lote de ${mov.itemCode}. Lo carga Logística.`)
   const e = { itemCode: mov.itemCode, nombre: l.ItemName ?? undefined, baseLine: l.LineNumber, almacen: l.Warehouse, lotes, cantidad: lotes.reduce((s, x) => s + x.cantidad, 0) }
   const r = await enviar(sl, '/InventoryGenExits', armarEmision(mov, e), log)
-  if (r.status !== 201 && r.status !== 200) return fallo(r, { etapa: 'emision', mov, of: rOf.data, emision: e }, null)
+  if (r.status !== 201 && r.status !== 200) {
+    // v3.00: si el lote no existe, se dice cuáles hay en SAP para ese artículo.
+    let lotesSap
+    if (loteInexistente(r)) {
+      const q = await sl.pedir('GET', `/BatchNumberDetails?$select=Batch&$filter=${encodeURIComponent(`ItemCode eq '${String(mov.itemCode).replace(/'/g, "''")}'`)}&$orderby=DocEntry desc&$top=8`)
+      if (q.status === 200 && Array.isArray(q.data?.value)) lotesSap = [...new Set(q.data.value.map((x) => x.Batch).filter(Boolean))]
+    }
+    return fallo(r, { etapa: 'emision', mov, of: rOf.data, emision: e, lotesSap }, null)
+  }
   return { resultado: 'ok', sapDocEntry: r.data?.DocEntry, sapDocNum: r.data?.DocNum, emisiones: null }
 }
 

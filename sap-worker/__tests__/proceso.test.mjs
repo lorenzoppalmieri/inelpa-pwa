@@ -299,3 +299,17 @@ describe('v2.95: la emisión sale al entregar, separada del recibo', () => {
     expect(posts(s).map((p) => p.ruta)).toEqual(['/InventoryGenEntries'])
   })
 })
+
+describe('v3.00: lote inexistente en la emisión (OF 1141)', () => {
+  const EMI = { id: ID, tipo: 'emision', docEntry: 9, docNum: '1141', itemCode: 'PLACOB0000012', cantidad: 18.5, fechaDoc: '2026-12-28', intentos: 1, lotesComponentes: [{ lote: '281226', cantidad: 18.5 }] }
+  const base = {
+    'GET /ProductionOrders(': { status: 200, data: { ProductionOrderStatus: 'boposReleased', ProductionOrderLines: [{ LineNumber: 0, ItemNo: 'PLACOB0000012', BaseQuantity: 9.25, PlannedQuantity: 18.5, IssuedQuantity: 0, Warehouse: 'ALM03', ProductionOrderIssueType: 'im_Manual' }] } },
+    'POST /InventoryGenExits': { status: 400, data: { error: { code: '-5002', message: '480000112 - Batch/serial number 281226 selected in row 1 does not exist; specify a valid batch/serial number' } } },
+  }
+  const con = async (lotes) => (await procesar(sapFalso({ ...base, 'GET /BatchNumberDetails': lotes }), EMI, nada)).errorMensaje
+  it('lista los que hay, avisa si no hay ninguno, y si SAP no contesta no inventa', async () => {
+    expect(await con({ status: 200, data: { value: [{ Batch: 'R-10' }, { Batch: 'R-11' }] } })).toContain('no existe en SAP. Corregir el número de lote en Logística: se manda solo al guardarlo. Lotes cargados en SAP: R-10, R-11.')
+    expect(await con({ status: 200, data: { value: [] } })).toContain('SAP no tiene ningún lote cargado para ese artículo.')
+    expect(await con({ status: 400, data: null })).toMatch(/guardarlo\.$/)
+  })
+})
