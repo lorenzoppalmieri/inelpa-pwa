@@ -15,6 +15,7 @@ import { eliminarPreparacionMaterial, guardarPreparacionMaterial } from '../../s
 import { useAuth } from '../../auth/AuthContext'
 import LotesTarea, { useLotesTarea } from '../LotesTarea'
 import { loteCerrado } from '../../lib/lotesComponentes'
+import { hojasPreparacionHtml, imprimirHtml, type PedidoImpreso } from '../../lib/hojaPreparacion'
 import RecibosSinLote from '../RecibosSinLote'
 
 // ============================================================
@@ -123,9 +124,33 @@ export default function MaterialesPorEstacion() {
     setGuardando(null)
   }
 
+  // v2.97: hoja de preparación en papel (se tilda y se firma a mano).
+  async function imprimir(items: ItemEntrega[]) {
+    const pedidos: PedidoImpreso[] = []
+    for (const i of items) {
+      const t = i.tarea
+      const orden = ordenes.find((o) => o.id === t.ordenId)
+      const of = orden?.sapDocEntry ? await db.ofComponentes.get(String(orden.sapDocEntry)) : undefined
+      const cargados = await db.lotesConsumo.where('tareaId').equals(t.id).toArray()
+      const lotes = new Map<string, string>()
+      for (const m of i.materiales) if (m.emisionManual) lotes.set(m.codigo, '')
+      for (const l of of?.lineas ?? []) lotes.set(l.itemCode, '')
+      for (const c of cargados) lotes.set(c.itemCode, c.lotes.map((l) => l.lote).join(', '))
+      pedidos.push({
+        of: orden?.nroOrden, titulo: nombreSemielaborado(t, descripcionSemiTarea(t)), cantidad: i.unidades,
+        estacion: nombreMaquina(t.maquinaId), sector: sectorById(t.sectorId).nombre,
+        arranque: i.inicioISO ? `${fechaCorta(i.inicioISO)} ${hhmm(i.inicioISO)}` : 'sin fecha',
+        prepara: i.prep?.responsable ?? (responsable || undefined), nroSerie: t.nroTransformador, complemento: i.complemento,
+        materiales: i.materiales, lotes,
+      })
+    }
+    const hoy = new Date().toISOString()
+    imprimirHtml(hojasPreparacionHtml(pedidos, `${fechaCorta(hoy)} ${hhmm(hoy)}`))
+  }
+
   const comunes = {
     ahora, puedeOperar, guardando, nombreMaquina, nombreOperario, nroOrden,
-    onPreparar: preparar, onEntregar: entregar, onDeshacer: deshacer,
+    onPreparar: preparar, onEntregar: entregar, onDeshacer: deshacer, onImprimir: (i: ItemEntrega) => imprimir([i]),
   }
 
   return (
@@ -167,7 +192,10 @@ export default function MaterialesPorEstacion() {
 
       <div className="prep-tablero">
         <section>
-          <div className="section-title">Por preparar ({tablero.porPreparar.length})</div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <div className="section-title">Por preparar ({tablero.porPreparar.length})</div>
+            {tablero.porPreparar.length > 1 && <button type="button" className="btn-link" onClick={() => void imprimir(tablero.porPreparar)}>🖨 Imprimir todas</button>}
+          </div>
           {tablero.porPreparar.length === 0 && <div className="empty">Nada por preparar en este horizonte.</div>}
           {tablero.porPreparar.map((i) => <TarjetaEntrega key={i.tarea.id} i={i} {...comunes} />)}
           {tablero.fueraDeHorizonte > 0 && (
@@ -178,7 +206,10 @@ export default function MaterialesPorEstacion() {
           )}
         </section>
         <section>
-          <div className="section-title">En preparación ({tablero.enPreparacion.length})</div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <div className="section-title">En preparación ({tablero.enPreparacion.length})</div>
+            {tablero.enPreparacion.length > 1 && <button type="button" className="btn-link" onClick={() => void imprimir(tablero.enPreparacion)}>🖨 Imprimir todas</button>}
+          </div>
           {tablero.enPreparacion.length === 0 && <div className="empty">No hay entregas en preparación.</div>}
           {tablero.enPreparacion.map((i) => <TarjetaEntrega key={i.tarea.id} i={i} {...comunes} />)}
         </section>
@@ -234,7 +265,7 @@ function cuando(iso: string | undefined, ahora: Date): string {
 // Fuera del componente padre A PROPÓSITO: si se definiera adentro, React la
 // trataría como un componente nuevo en cada render (cada minuto, cada cambio
 // en vivo) y el desplegable de materiales se cerraría solo.
-function TarjetaEntrega({ i, ahora, puedeOperar, guardando, nombreMaquina, nombreOperario, nroOrden, onPreparar, onEntregar, onDeshacer }: {
+function TarjetaEntrega({ i, ahora, puedeOperar, guardando, nombreMaquina, nombreOperario, nroOrden, onPreparar, onEntregar, onDeshacer, onImprimir }: {
   i: ItemEntrega
   ahora: Date
   puedeOperar: boolean
@@ -245,6 +276,7 @@ function TarjetaEntrega({ i, ahora, puedeOperar, guardando, nombreMaquina, nombr
   onPreparar: (i: ItemEntrega) => Promise<void>
   onEntregar: (i: ItemEntrega) => Promise<void>
   onDeshacer: (i: ItemEntrega) => Promise<void>
+  onImprimir: (i: ItemEntrega) => Promise<void>
 }) {
   const t = i.tarea
   const u = URGENCIA[i.urgencia]
@@ -263,6 +295,7 @@ function TarjetaEntrega({ i, ahora, puedeOperar, guardando, nombreMaquina, nombr
         <span className={u.clase}>{u.txt || cuando(i.inicioISO, ahora)}</span>
         <strong>{nombreMaquina(t.maquinaId)}</strong>
         <span className="meta">{sectorById(t.sectorId).nombre}</span>
+        <button type="button" className="btn" style={{ marginLeft: 'auto' }} title="Hoja para tildar y firmar a mano" onClick={() => void onImprimir(i)}>🖨 Imprimir</button>
       </div>
       <div className="prep-card-titulo">
         {t.ordenId && nroOrden.get(t.ordenId) ? <>OF {nroOrden.get(t.ordenId)} · </> : null}
