@@ -6,6 +6,7 @@ import LaboratorioView from '../laboratorio/LaboratorioView'
 import SGOView from '../sgo/SGOView'
 import MantenimientoView from '../../mantenimiento/MantenimientoView'
 import PlanosAdmin from '../planos/PlanosAdmin'
+import LimiteError from '../ui/LimiteError'
 import BannerCompetir from '../competir/BannerCompetir'
 
 // ============================================================
@@ -73,12 +74,15 @@ export default function AdminLayout() {
             <span className="meta">Estás viendo el módulo de {item?.label} con permisos de gerencia.</span>
           </div>
         )}
+        {/* v2.88: si un módulo falla, el menú sigue andando. `key` limpia el error al cambiar. */}
+        <LimiteError key={modulo} nombre={item?.label ?? 'este módulo'}>
         {modulo === 'planificacion' ? <DashboardView />
           : modulo === 'logistica' ? <LogisticaView />
           : modulo === 'laboratorio' ? <LaboratorioView />
           : modulo === 'mantenimiento' ? <MantenimientoView />
           : modulo === 'planos' ? <PlanosAdmin />
           : <SGOView />}
+        </LimiteError>
       </section>
     </div>
   )

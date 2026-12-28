@@ -136,7 +136,7 @@ export default function SGOView() {
     <div>
       <div className="tabs" role="tablist" aria-label="Secciones SGO">
         <button className={`tab ${pestana === 'tablero' ? 'active' : ''}`} onClick={() => setPestana('tablero')}>Tablero integral</button>
-        <button className={`tab ${pestana === 'cuellos' ? 'active' : ''}`} onClick={() => setPestana('cuellos')}>Cuellos / OEE</button>
+        <button className={`tab ${pestana === 'cuellos' ? 'active' : ''}`} onClick={() => setPestana('cuellos')}>Cuellos de botella</button>
         {lorenzo && <button className={`tab sgo-tab-autorizaciones ${pestana === 'autorizaciones' ? 'active' : ''}`} onClick={() => setPestana('autorizaciones')}>Revisiones{revisiones5SPendientes ? <span>{revisiones5SPendientes}</span> : null}</button>}
         <button className={`tab ${pestana === 'mejoras' ? 'active' : ''}`} onClick={() => setPestana('mejoras')}>Mejora continua{retrabajosPendientes ? ` (${retrabajosPendientes})` : ''}</button>
         <button className={`tab ${pestana === 'controles' ? 'active' : ''}`} onClick={() => setPestana('controles')}>Controles SGO</button>

@@ -3,6 +3,7 @@ import { CAUSAS_PARADA, ENSAYOS_LAB, SECTORES, causaLabel, esCausaRetrabajo, est
 import { guardarEventoSGO } from '../sync/syncEngine'
 import { ENSAYO_A_DEFECTO } from './defectos'
 import { esDefectoDePlanilla } from '../calidad/controles'
+import { defectoVaAlEncargado, paradaVaAlEncargado } from '../calidad/circuitoRetrabajo'
 import { crearDatosRetrabajo, INICIO_CIRCUITO_RETRABAJOS, minutosDeParada, RESPONSABLE_INVESTIGACION_RETRABAJO } from './retrabajos'
 import { areaSGOLabel, codigoEventoSGO, type AreaSGOId, type EventoSGO } from './types'
 
@@ -194,59 +195,19 @@ export async function noConformidadDesdeDefectoTarea(t: Tarea, usuario: string):
   return { evento, creado: true }
 }
 
-/**
- * v2.82 — RETRABAJO INDICADO POR UN ENCARGADO.
- *
- * El encargado revisa una pieza terminada (al validar la planilla o al recibir
- * un semielaborado de otra área) y la manda a corregir. Es el mismo tipo de
- * expediente que un defecto al finalizar (origen 'defecto_final'): la pieza ya
- * estaba terminada cuando apareció el problema. Si esa pieza ya tenía su
- * expediente abierto (el operario marcó un No), no se duplica: se usa ese.
- *
- * `sectorDeteccion`: dónde lo encontraron (puede ser el área que la recibió).
- */
-export async function noConformidadDesdeRetrabajoEncargado(
-  t: Tarea, motivo: string, usuario: string, sectorDeteccion?: SectorId,
-): Promise<{ evento: EventoSGO; creado: boolean }> {
-  const vinculados = await db.eventosSGO.where('tareaId').equals(t.id).toArray()
-  const existente = vinculados.find((evento) => evento.retrabajo?.origen === 'defecto_final' && evento.estado !== 'cerrado')
-  if (existente) return { evento: existente, creado: false }
-  const ubicacion = await ubicacionDesdeTarea(t)
-  const id = crypto.randomUUID(), now = new Date().toISOString()
-  const area = SECTOR_A_AREA[t.sectorId]
-  const areaDeteccion = sectorDeteccion ? SECTOR_A_AREA[sectorDeteccion] : area
-  const evento: EventoSGO = {
-    id, codigo: codigoEventoSGO(new Date(now), id), tipo: 'no_conformidad', pilar: 'calidad',
-    titulo: `Retrabajo indicado por el encargado · ${t.modelo}`,
-    descripcion: `Pieza terminada en ${areaSGOLabel(area)} enviada a retrabajo por ${usuario}`
-      + `${areaDeteccion !== area ? ` (detectado en ${areaSGOLabel(areaDeteccion)})` : ''}. Motivo: ${motivo}.`,
-    severidad: 'media', estado: 'abierto', areaId: area, areaOrigenId: area,
-    sectorId: t.sectorId, maquinaId: t.maquinaId, ordenId: t.ordenId, tareaId: t.id,
-    nroSerie: t.nroTransformador, modelo: t.modelo, defectoCodigo: 'OTRO', cantidadAfectada: 1,
-    costoDetalle: { material: 0, manoObra: 0, maquina: 0, ensayos: 0, logistica: 0, terceros: 0 }, costoEstimado: 0,
-    detectadoEn: now, detectadoPor: usuario, responsable: RESPONSABLE_INVESTIGACION_RETRABAJO, disposicion: 'pendiente',
-    retrabajo: crearDatosRetrabajo('defecto_final', now, {
-      ...ubicacion, causaRegistrada: `Retrabajo indicado por el encargado: ${motivo}`,
-      observacionOrigen: motivo, procesoOrigen: areaSGOLabel(area), procesoDeteccion: areaSGOLabel(areaDeteccion),
-    }),
-    creadoEn: now, actualizadoEn: now,
-  }
-  await guardarEventoSGO(evento)
-  return { evento, creado: true }
-}
-
 export async function conciliarInvestigacionesRetrabajo(usuario: string): Promise<{ creados: number; actualizados: number }> {
   let creados = 0, actualizados = 0
   const tareas = await db.tareas.toArray()
   for (const tarea of tareas) {
-    for (const parada of paradasCalidad(tarea).filter((item) => item.inicio >= INICIO_CIRCUITO_RETRABAJOS && esCausaRetrabajo(item.causa) && !item.ncDescartada)) {
+    for (const parada of paradasCalidad(tarea).filter((item) => item.inicio >= INICIO_CIRCUITO_RETRABAJOS && esCausaRetrabajo(item.causa) && !item.ncDescartada && !paradaVaAlEncargado(item))) {
       const resultado = await noConformidadDesdeParada(tarea, parada, usuario)
       if (resultado.creado) creados += 1
       else if (resultado.evento.retrabajo) actualizados += 1
     }
     // v2.85: los No de una planilla de calidad NO se concilian. Los decide el
     // encargado punto por punto; si no, al abrir Retrabajos se creaban igual.
-    if (tarea.calidadOk === false && !esDefectoDePlanilla(tarea.defecto) && (tarea.finReal ?? '') >= INICIO_CIRCUITO_RETRABAJOS) {
+    // v2.91: lo mismo con las paradas de retrabajo y los defectos sin planilla.
+    if (tarea.calidadOk === false && !esDefectoDePlanilla(tarea.defecto) && !defectoVaAlEncargado(tarea) && (tarea.finReal ?? '') >= INICIO_CIRCUITO_RETRABAJOS) {
       const resultado = await noConformidadDesdeDefectoTarea(tarea, usuario)
       if (resultado.creado) creados += 1
     }

@@ -22,13 +22,15 @@ import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { ServiceLayer } from './serviceLayer.mjs'
 import { explicarError } from './logica.mjs'
+import { tomarCandado } from './candado.mjs'
+import { leerComponentes } from './componentes.mjs'
 import { procesar } from './proceso.mjs'
 
 const DIR = path.dirname(fileURLToPath(import.meta.url))
 const ARGS = new Set(process.argv.slice(2))
 // Versión del código del worker: sale en la primera línea del log para saber
 // qué código está corriendo (un worker abierto desde antes sigue con el viejo).
-const VERSION_WORKER = '2.83d (17/12: mensajes en español)'
+const VERSION_WORKER = '2.93 (28/12: emite los manuales con el lote cargado en la PWA)'
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ---------------- configuración y log ----------------
@@ -60,7 +62,7 @@ function crearLog() {
   fs.mkdirSync(dir, { recursive: true })
   return (linea) => {
     const ahora = new Date()
-    const texto = `${ahora.toLocaleString('es-AR')} | ${linea}`
+    const texto = `${ahora.toLocaleString('es-AR', { hour12: false })} | ${linea}`
     console.log(texto)
     try { fs.appendFileSync(path.join(dir, `worker-${ahora.toLocaleDateString('en-CA')}.log`), texto + os.EOL) } catch { /* sin log en disco: sigue */ }
   }
@@ -113,6 +115,30 @@ async function pasada(cfg, sl, log) {
   return movs.length
 }
 
+// v2.93: le cuenta a la PWA qué componentes manuales con lote tiene cada OF en curso.
+const cacheArticulos = new Map()
+let avisoLectura = ''
+async function leerOfs(cfg, sl, log) {
+  const t = await puente(cfg, { accion: 'ofs_a_leer' })
+  if (t.status !== 200) {
+    // Falta el SQL o la función v2.93: se avisa una vez y los envíos siguen igual.
+    const aviso = `No se pudieron pedir las OF para leer sus componentes (HTTP ${t.status}).`
+    if (t.status && aviso !== avisoLectura) { avisoLectura = aviso; log(aviso) }
+    return
+  }
+  avisoLectura = ''
+  const ofs = Array.isArray(t.data?.ofs) ? t.data.ofs : []
+  let n = 0
+  for (const o of ofs) {
+    const lineas = await leerComponentes(sl, o.docEntry, cacheArticulos)
+    if (!lineas) { log(`SAP no contestó los componentes de la OF ${o.docNum ?? o.docEntry}: se reintenta.`); break }
+    const g = await puente(cfg, { accion: 'of_componentes', docEntry: o.docEntry, lineas })
+    if (g.status === 200) n++
+  }
+  sl.tomarTraza()
+  if (n) log(`Componentes manuales leídos de SAP: ${n} OF.`)
+}
+
 async function probarConexion(cfg, sl, log) {
   log(`Worker ${VERSION_WORKER}`)
   log('1) Supabase (Edge Function sap-movimientos)...')
@@ -137,20 +163,13 @@ async function probarConexion(cfg, sl, log) {
   await sl.logout()
 }
 
-// Un solo worker por PC: si quedan dos andando, se pisarían.
-function tomarCandado(log) {
-  const ruta = path.join(DIR, 'worker.lock')
-  try {
-    const pid = Number(fs.readFileSync(ruta, 'utf8'))
-    if (pid && pid !== process.pid) {
-      try { process.kill(pid, 0); log(`Ya hay un worker corriendo (pid ${pid}). Este termina.`); process.exit(0) } catch { /* el viejo murió */ }
-    }
-  } catch { /* no había candado */ }
-  fs.writeFileSync(ruta, String(process.pid))
-  const soltar = () => { try { fs.unlinkSync(ruta) } catch { /* nada */ } }
-  process.on('exit', soltar)
-  process.on('SIGINT', () => process.exit(0))
-  process.on('SIGTERM', () => process.exit(0))
+// Un solo worker por PC (ver candado.mjs).
+function asegurarUnico(log) {
+  const c = tomarCandado(path.join(DIR, 'worker.lock'))
+  if (!c.ok) { log(`Ya hay un worker corriendo (pid ${c.pid}). Este termina.`); process.exit(0) }
+  process.on('exit', c.soltar)
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0))
+  return c
 }
 
 async function main() {
@@ -163,7 +182,7 @@ async function main() {
 
   if (ARGS.has('--probar-conexion')) { await probarConexion(cfg, sl, log); return }
 
-  tomarCandado(log)
+  const candado = asegurarUnico(log)
   if (ARGS.has('--una-vez')) {
     log(`Worker ${VERSION_WORKER} · una pasada`)
     const n = await pasada(cfg, sl, log)
@@ -174,9 +193,12 @@ async function main() {
 
   log(`Worker ${VERSION_WORKER} iniciado en ${cfg.nombreWorker}: revisa la cola cada ${cfg.intervaloSegundos} s.`)
   for (;;) {
+    // La PC estuvo suspendida y otro worker tomó el lugar: este se retira.
+    if (!candado.esMio()) { log('Otro worker tomó el candado. Este termina.'); process.exit(0) }
     try {
       // Mientras haya trabajo, sigue sin esperar; si no, duerme el intervalo.
       const n = await pasada(cfg, sl, log)
+      if (n === 0) await leerOfs(cfg, sl, log)
       if (n === 0) await espera(cfg.intervaloSegundos * 1000)
     } catch (e) {
       log(`Error inesperado: ${e instanceof Error ? e.message : String(e)}`)

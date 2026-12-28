@@ -39,6 +39,8 @@ export default function TableroOT({ onVerFicha }: { onVerFicha?: (id: string) =>
   const [activos, setActivos] = useState<Pick<MantActivo, 'id' | 'nombre'>[]>([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
+  // v2.88: fallo de LECTURA. Antes se mostraba "0 avisos" como si no hubiera nada.
+  const [errorCarga, setErrorCarga] = useState('')
   const [aviso, setAviso] = useState('')
 
   // P6: alertas tempranas por activo (badge chico en la tarjeta de la OT).
@@ -65,16 +67,19 @@ export default function TableroOT({ onVerFicha }: { onVerFicha?: (id: string) =>
 
   const cargar = useCallback(async () => {
     if (!supabase) { setCargando(false); return }
-    const [{ data: av }, { data: ot }, { data: ac }, { data: gs }] = await Promise.all([
+    const [{ data: av, error: eAv }, { data: ot, error: eOt }, { data: ac, error: eAc }, { data: gs, error: eGs }] = await Promise.all([
       supabase.from('mant_avisos').select('*').in('estado', ['nuevo', 'en_ot']).order('creado_en', { ascending: false }),
       supabase.from('mant_ordenes_trabajo').select('*').order('creado_en', { ascending: false }).limit(200),
       supabase.from('mant_activos').select('id, nombre'),
       supabase.from('mant_gamas').select('*').eq('activa', true).not('activo_id', 'is', null),
     ])
-    setAvisos((av ?? []) as MantAviso[])
-    setOts((ot ?? []) as MantOT[])
-    setActivos((ac ?? []) as Pick<MantActivo, 'id' | 'nombre'>[])
-    setGamas((gs ?? []) as MantGama[])
+    // Lo que no se pudo leer conserva lo que ya estaba en pantalla.
+    if (!eAv) setAvisos((av ?? []) as MantAviso[])
+    if (!eOt) setOts((ot ?? []) as MantOT[])
+    if (!eAc) setActivos((ac ?? []) as Pick<MantActivo, 'id' | 'nombre'>[])
+    if (!eGs) setGamas((gs ?? []) as MantGama[])
+    const fallo = [eAv && 'los avisos', eOt && 'las órdenes', eAc && 'los equipos', eGs && 'las gamas'].filter(Boolean)
+    setErrorCarga(fallo.length ? `No se pudieron leer ${fallo.join(', ')}. Lo que ves puede estar incompleto.` : '')
     setCargando(false)
   }, [])
 
@@ -141,7 +146,9 @@ export default function TableroOT({ onVerFicha }: { onVerFicha?: (id: string) =>
   async function descartarAviso(av: MantAviso) {
     if (!supabase) return
     if (!window.confirm('¿Descartar este aviso? (falsa alarma / ya resuelto)')) return
-    await supabase.from('mant_avisos').update({ estado: 'cancelado', atendido_en: new Date().toISOString() }).eq('id', av.id)
+    setError('')
+    const { error: e } = await supabase.from('mant_avisos').update({ estado: 'cancelado', atendido_en: new Date().toISOString() }).eq('id', av.id)
+    if (e) { setError(`No se pudo descartar el aviso: ${e.message}`); return }
     void cargar()
   }
 
@@ -337,12 +344,17 @@ export default function TableroOT({ onVerFicha }: { onVerFicha?: (id: string) =>
           </button>
         )}
         <span className="meta" style={{ marginLeft: 'auto' }}>
-          {avisosNuevos.length} aviso(s) · {abiertas.length} OT abiertas
+          {errorCarga ? 'Datos incompletos' : `${avisosNuevos.length} aviso(s) · ${abiertas.length} OT abiertas`}
         </span>
       </div>
 
       <LeyendaSemaforo />
 
+      {errorCarga && (
+        <div className="error-msg" role="alert" style={{ textAlign: 'left', margin: '0 0 8px' }}>
+          {errorCarga} <button className="btn-link" onClick={() => void cargar()}>Reintentar</button>
+        </div>
+      )}
       {error && <div className="error-msg" style={{ textAlign: 'left', margin: '0 0 8px' }}>{error}</div>}
       {aviso && <div className="mant-aviso no-print">{aviso}</div>}
 

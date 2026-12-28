@@ -25,7 +25,7 @@ laboratorio: aprueba ────┴─> Supabase: cola sap_movimientos
 Por cada recibo:
 1. Lee la OF en SAP (estado y líneas).
 2. **Caso B:** emite cada componente **manual** con saldo pendiente (`POST /InventoryGenExits`). Emite lo proporcional a lo que se recibe.
-   - Si el componente manual **lleva lote o serie en SAP** (lo pregunta a SAP: `GET /Items`) y la PWA no tiene el lote, **no lo emite**: lo emite INELPA a mano en SAP (decisión del 17/12/2026). Queda anotado como «Emitir a mano en SAP» en la PWA y el recibo sigue igual.
+   - Si **lleva lote**, usa el que se cargó en la PWA: insumos Logística, semielaborados el operario (v2.93). Si falta, no manda nada y espera: al cargarlo vuelve solo a la cola. Lo que ya se emitió a mano en SAP no se repite.
 3. **Caso A** (y cierre del B): hace el recibo (`POST /InventoryGenEntries`). SAP consume solo los automáticos **en ese momento** (sin recibo no hay consumo automático). El lote / serie del producto se manda solo si SAP lo maneja para ese artículo.
 4. Informa a Supabase el N° de documento de SAP, o el error. Planificación lo ve en **Planificación → Envíos a SAP**.
 
@@ -98,16 +98,11 @@ Se prueba en una PC cualquiera y después se deja fijo en la PC del servidor de 
    icacls C:\inelpa\sap-worker\config.json /inheritance:r /grant:r "SYSTEM:R" "Administradores:F"
    ```
    (En Windows en inglés el grupo es `Administrators`.)
-7. Crear la tarea programada (PowerShell **como administrador**):
+7. Crear la tarea programada (PowerShell **como administrador**, dentro de la carpeta):
    ```powershell
-   $dir = "C:\inelpa\sap-worker"
-   $node = (Get-Command node).Source
-   $accion = New-ScheduledTaskAction -Execute $node -Argument "worker.mjs" -WorkingDirectory $dir
-   $inicio = New-ScheduledTaskTrigger -AtStartup
-   $config = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-   Register-ScheduledTask -TaskName "INELPA SAP Worker" -Action $accion -Trigger $inicio -Settings $config -User "SYSTEM" -RunLevel Highest -Force
-   Start-ScheduledTask -TaskName "INELPA SAP Worker"
+   powershell -ExecutionPolicy Bypass -File .\instalar-tarea.ps1
    ```
+   Arranca con Windows y, si el worker se corta, revive en 5 minutos o menos. Correrlo dejando una ventana abierta es solo para pruebas: al cerrarla o reiniciar la PC, los recibos quedan en cola (pasó el 22/12/2026).
 8. En la PC donde se probó, **sacar** la tarea para que quede un solo worker:
    ```powershell
    Unregister-ScheduledTask -TaskName "INELPA SAP Worker" -Confirm:$false

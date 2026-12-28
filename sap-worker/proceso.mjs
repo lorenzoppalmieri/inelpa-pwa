@@ -6,8 +6,8 @@
 // pedir(metodo, ruta, cuerpo) -> { status, data } (ServiceLayer en la vida real).
 // ============================================================
 import {
-  armarEmision, armarRecibo, clasificarError, comentarioEmision, comentarioRecibo, errorSap,
-  estadoOfEnPalabras, explicarError, filtroComentario, mensajeClaro, planEmisiones,
+  armarEmision, armarRecibo, clasificarError, comentarioEmision, comentarioRecibo, consumoAutomatico, errorSap, esFechaAnterior,
+  estadoOfEnPalabras, explicarError, filtroComentario, hoyArgentina, mensajeClaro, planEmisiones,
 } from './logica.mjs'
 
 /** Busca un documento por su comentario. Devuelve {DocEntry, DocNum} o null. Tira si no pudo consultar. */
@@ -32,9 +32,41 @@ function fallo(r, ctx, emisiones) {
   }
 }
 
+/**
+ * Manda un documento con el día real de la producción. Si SAP ya tiene uno con
+ * fecha posterior no lo acepta nunca más (28/12: OF 1054, 772 y 774, reintentadas
+ * otro día quedaban trabadas para siempre): se manda con la fecha de hoy. No hay
+ * riesgo de duplicar: el primer envío fue rechazado. El día real queda en la PWA.
+ */
+async function enviar(sl, ruta, cuerpo, log) {
+  const r = await sl.pedir('POST', ruta, cuerpo)
+  const hoy = hoyArgentina()
+  if (!esFechaAnterior(r) || cuerpo.DocDate === hoy) return r
+  log(`  SAP ya tiene documentos posteriores al ${cuerpo.DocDate}: se manda con fecha ${hoy}`)
+  return sl.pedir('POST', ruta, { ...cuerpo, DocDate: hoy })
+}
+
+/**
+ * SAP frena en el PRIMER componente sin stock. Se consulta el stock de todos los
+ * automáticos para informar la lista completa y no ir de a uno.
+ */
+async function buscarFaltantes(sl, mov, of) {
+  const out = []
+  for (const c of consumoAutomatico(mov, of)) {
+    const r = await sl.pedir('GET', `/Items('${encodeURIComponent(String(c.itemCode).replace(/'/g, "''"))}')?$select=ItemCode,ItemWarehouseInfoCollection`)
+    const alm = r.status === 200 && Array.isArray(r.data?.ItemWarehouseInfoCollection)
+      ? r.data.ItemWarehouseInfoCollection.find((w) => w.WarehouseCode === c.almacen) : null
+    if (!alm || alm.InStock == null) continue // sin dato: no se afirma nada
+    if (Number(alm.InStock) < c.necesita) out.push({ ...c, hay: Number(alm.InStock) })
+  }
+  return out
+}
+
 /** Procesa UN movimiento contra SAP. Devuelve lo que se informa a Supabase. */
 export async function procesar(sl, mov, log) {
-  const emisiones = [...(mov.emisiones ?? [])]
+  // Lo anotado «a mano» se recalcula en cada intento contra lo emitido en SAP: si
+  // ya lo emitieron, el aviso desaparece (28/12, OF 1113).
+  const emisiones = (mov.emisiones ?? []).filter((e) => !e.aMano)
   // intentos > 1: hubo un intento anterior que pudo haber llegado a SAP sin que
   // nos enteráramos (se cortó la red, se apagó la PC). Antes de mandar, se busca.
   const verificar = Number(mov.intentos) > 1
@@ -63,35 +95,34 @@ export async function procesar(sl, mov, log) {
   }
 
   // Caso B: componentes manuales pendientes.
-  const plan = planEmisiones({ ...mov, emisiones }, rOf.data)
+  const plan = planEmisiones({ ...mov, emisiones, componentesConLote: [] }, rOf.data)
 
-  // Componentes manuales que llevan LOTE (o serie) en SAP: los emite INELPA a mano
-  // en SAP (decisión 17/12/2026: "lo resolvemos en SAP"), porque SAP exige saber
-  // qué lote se consumió y la PWA no lo pide. El worker no los emite ni frena el
-  // recibo por ellos: los deja anotados para que se vean en la PWA.
-  // Quién lleva lote lo dice SAP (la copia de la PWA puede no tener al insumo,
-  // ej. PLACOB0000013 en la OF 774).
-  const aMano = [...plan.faltanLote]
+  // v2.93 (decisión del 28/12/2026): el lote de los componentes manuales se carga
+  // en la PWA (insumos logística, semielaborados el operario). Si falta alguno NO
+  // se manda nada: el recibo espera y vuelve solo a la cola cuando lo cargan. Lo
+  // que ya se emitió a mano en SAP no figura como pendiente y no frena.
+  // Quién lleva lote lo dice SAP; si no contesta, vale la copia de la PWA.
+  const faltan = []
   for (const e of plan.emisiones.filter((x) => !x.lote)) {
     const ri = await sl.pedir('GET', `/Items('${encodeURIComponent(String(e.itemCode).replace(/'/g, "''"))}')?$select=ItemCode,ManageBatchNumbers,ManageSerialNumbers`)
-    if (ri.status === 200 && (esSi(ri.data?.ManageBatchNumbers) || esSi(ri.data?.ManageSerialNumbers))) {
-      if (!aMano.includes(e.itemCode)) aMano.push(e.itemCode)
-    }
-    // Si no se pudo leer el artículo se sigue: SAP rechazará la emisión con su propio mensaje.
+    const lleva = ri.status === 200 && ri.data && 'ManageBatchNumbers' in ri.data
+      ? esSi(ri.data.ManageBatchNumbers) || esSi(ri.data.ManageSerialNumbers)
+      : (mov.componentesConLote ?? []).includes(e.itemCode)
+    if (lleva) faltan.push(e.nombre ? `${e.itemCode} (${String(e.nombre).slice(0, 40)})` : e.itemCode)
   }
-  for (const code of aMano) {
-    if (!emisiones.some((x) => x.itemCode === code)) emisiones.push({ itemCode: code, aMano: true })
+  if (faltan.length) {
+    return { resultado: 'error', errorCodigo: 'FALTA_LOTE_COMP', emisiones,
+      errorMensaje: `Falta cargar el lote de: ${faltan.join('; ')}. Insumos: Logística. Semielaborados: el operario. Al completarlo se manda solo.` }
   }
-  if (aMano.length) log(`  con lote en SAP, para emitir a mano en SAP: ${aMano.join(', ')}`)
 
-  for (const e of plan.emisiones.filter((x) => !aMano.includes(x.itemCode))) {
+  for (const e of plan.emisiones) {
     if (verificar) {
       try {
         const ya = await buscarPorComentario(sl, 'InventoryGenExits', comentarioEmision(mov, e.itemCode))
         if (ya) { emisiones.push({ itemCode: e.itemCode, lote: e.lote ?? null, cantidad: e.cantidad, docEntry: ya.DocEntry, docNum: ya.DocNum }); continue }
       } catch { return incierto(`la emisión de ${e.itemCode}`) }
     }
-    const r = await sl.pedir('POST', '/InventoryGenExits', armarEmision(mov, e))
+    const r = await enviar(sl, '/InventoryGenExits', armarEmision(mov, e), log)
     if (r.status !== 201 && r.status !== 200) return fallo(r, { etapa: 'emision', mov, of: rOf.data, emision: e }, emisiones)
     emisiones.push({ itemCode: e.itemCode, lote: e.lote ?? null, cantidad: e.cantidad, docEntry: r.data?.DocEntry, docNum: r.data?.DocNum })
     log(`  emisión ${e.itemCode} x ${e.cantidad}${e.lote ? ` lote ${e.lote}` : ''}: DocNum ${r.data?.DocNum}`)
@@ -116,10 +147,12 @@ export async function procesar(sl, mov, log) {
     }
     movRecibo = { ...mov, lote: conLote ? mov.lote : null, serie: conSerie ? mov.serie : null }
   }
-  const r = await sl.pedir('POST', '/InventoryGenEntries', armarRecibo(movRecibo))
+  const r = await enviar(sl, '/InventoryGenEntries', armarRecibo(movRecibo), log)
   if (r.status === 201 || r.status === 200) {
     return { resultado: 'ok', sapDocEntry: r.data?.DocEntry, sapDocNum: r.data?.DocNum, emisiones }
   }
-  return fallo(r, { etapa: 'recibo', mov, of: rOf.data }, emisiones)
+  const sinStock = /below zero|negative inventory/i.test(String(errorSap(r.data).mensaje ?? ''))
+  const faltantes = sinStock ? await buscarFaltantes(sl, mov, rOf.data) : []
+  return fallo(r, { etapa: 'recibo', mov, of: rOf.data, faltantes }, emisiones)
 }
 

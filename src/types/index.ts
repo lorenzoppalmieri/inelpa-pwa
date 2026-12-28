@@ -274,6 +274,9 @@ export interface Tarea {
   // SQL de migracion las rellena con `semana`. Ver FECHA_CORTE_OBJETIVOS.
   // ============================================================
   semanaObjetivo?: string  // ISO week congelada al crear. NUNCA actualizar.
+  // v2.88: PRIMERA fecha planificada. La fija la base (trigger) y no cambia al
+  // reprogramar. La app solo la LEE. Sin la columna (SQL v2.88) queda undefined.
+  inicioPlanificadoOriginal?: string
   prioridad: number        // 1 = mas alta
   estado: EstadoTarea
   tiempoEstandarMin: number // tiempo estandar de la operacion (min). v2.55: TOTAL de la tarea (por unidad × cantidad)
@@ -399,6 +402,30 @@ export interface ArticuloSap {
   tipo?: string            // PT | SE | MP
   uom?: string
   manejaLote: boolean
+}
+
+// v2.93: componente de emisión manual con lote (lo lee el worker de la OF en SAP).
+export interface ComponenteConLote {
+  itemCode: string
+  nombre?: string
+  porUnidad: number
+  uom?: string
+  /** Tiene receta propia: el lote lo carga el operario (los insumos, logística). */
+  semi: boolean
+}
+export interface OfComponentes {
+  id: string               // DocEntry de la OF
+  lineas: ComponenteConLote[]
+}
+export interface LoteUsado { lote: string; cantidad: number }
+/** Lotes consumidos de un componente en una tarea. id = `${tareaId}|${itemCode}` */
+export interface LotesConsumo {
+  id: string
+  tareaId: string
+  itemCode: string
+  lotes: LoteUsado[]
+  cargadoPor?: string
+  actualizado: string
 }
 
 export type EstadoPreparacion = 'en_preparacion' | 'entregado'
@@ -1338,6 +1365,10 @@ export interface Feriado {
   id: string            // = fecha 'YYYY-MM-DD' (un feriado por dia)
   fecha: string         // 'YYYY-MM-DD' (dia completo, toda la planta)
   descripcion?: string  // ej. "Dia del Trabajador"
+  // v2.89: jornada reducida / horario especial. Sin esto (o false) = dia completo cerrado.
+  esJornadaReducida?: boolean
+  horaDesde?: string    // 'HH:MM'
+  horaHasta?: string    // 'HH:MM'
   actualizado: string
 }
 
@@ -1457,7 +1488,7 @@ export function mensajeEsPara(m: Mensaje, u: { id: string; rol: Rol; sectores: S
 // Cola de sincronizacion: cada cambio offline se encola y se empuja al backend.
 export interface SyncOp {
   id: string
-  entidad: 'tarea' | 'parada' | 'orden' | 'semielaborado' | 'objetivo' | 'tarea_logistica' | 'solicitud_logistica' | 'preparacion_material' | 'feriado' | 'ausencia' | 'corte_luz' | 'mensaje' | 'mensaje_lectura' | 'estandar' | 'despacho' | 'flete' | 'laboratorio' | 'plantilla_recurrente' | 'evento_sgo' | 'accion_sgo' | 'indicador_sgo' | 'medicion_indicador_sgo' | 'control_programado_sgo' | 'ejecucion_control_sgo' | 'agenda_iso' | 'tarea_sgo' | 'comentario_tarea_sgo' | 'colaborador_epp' | 'entrega_epp' | 'solicitud_epp' | 'regla_epp' | 'personal_logistica' | 'control_calidad'
+  entidad: 'tarea' | 'parada' | 'orden' | 'semielaborado' | 'objetivo' | 'tarea_logistica' | 'solicitud_logistica' | 'preparacion_material' | 'feriado' | 'ausencia' | 'corte_luz' | 'mensaje' | 'mensaje_lectura' | 'estandar' | 'despacho' | 'flete' | 'laboratorio' | 'plantilla_recurrente' | 'evento_sgo' | 'accion_sgo' | 'indicador_sgo' | 'medicion_indicador_sgo' | 'control_programado_sgo' | 'ejecucion_control_sgo' | 'agenda_iso' | 'tarea_sgo' | 'comentario_tarea_sgo' | 'colaborador_epp' | 'entrega_epp' | 'solicitud_epp' | 'regla_epp' | 'personal_logistica' | 'control_calidad' | 'lotes_consumo'
   entidadId: string
   tipo: 'upsert' | 'delete'
   payload: unknown

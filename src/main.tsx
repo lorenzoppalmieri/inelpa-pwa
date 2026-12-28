@@ -4,7 +4,8 @@ import { registerSW } from 'virtual:pwa-register'
 import App from './App'
 import AvisoEntorno from './components/AvisoEntorno'
 import { ES_ENTORNO_PRUEBA } from './lib/entorno'
-import { instalarRegistroGlobal } from './lib/registroErrores'
+import { instalarRegistroGlobal, registrarError } from './lib/registroErrores'
+import LimiteError from './components/ui/LimiteError'
 import { AuthProvider } from './auth/AuthContext'
 import { purgarDemo, ensureCatalogo } from './db/seed'
 import { recargarFeriadosCalendario, recargarAusenciasCalendario, recargarCortesLuz } from './sync/syncEngine'
@@ -33,13 +34,16 @@ const arranque = purgarDemo().then(ensureCatalogo)
 // v2.42: en el entorno de prueba, la pestaña del navegador también lo dice.
 if (ES_ENTORNO_PRUEBA) document.title = `[PRUEBA] ${document.title}`
 
-arranque.then(() => {
+// v2.88: si falla la preparación de la base local, la app abre igual (antes: pantalla en blanco).
+arranque.catch((e) => registrarError('pantalla', 'Falló el arranque de la base local', e)).then(() => {
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       <AvisoEntorno />
-      <AuthProvider>
-        <App />
-      </AuthProvider>
+      <LimiteError nombre="la aplicación">
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      </LimiteError>
     </React.StrictMode>,
   )
 })

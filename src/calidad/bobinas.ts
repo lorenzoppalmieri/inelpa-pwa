@@ -4,14 +4,15 @@ import type { ControlCalidad } from './controles'
 // ============================================================
 // v2.84 — "IDENTIFICACIÓN DE BOBINA" (registro de Bobinado, en digital).
 //
-// Una tarjeta por bobina, en tres etapas sobre el MISMO registro:
+// Una tarjeta por bobina, en dos etapas sobre el MISMO registro:
 //   1. BT: al finalizar una tarea de Bobinado BT, el operario carga su renglón
 //      (operario/s, código, versión, fase) y firma. Queda "Pendiente de AT".
 //   2. AT: al finalizar una tarea de Bobinado AT, el operario ELIGE de la lista
 //      la tarjeta pendiente de esa bobina (por modelo y código) y completa su
-//      renglón. Queda "Pendiente de control" y le aparece al encargado.
-//   3. Encargado de Bobinado: controla, carga Medida Ext. (y relación si
-//      corresponde), observa y firma. Queda "Aprobada".
+//      renglón. La tarjeta queda "Completa".
+// v2.92: se sacó el control final del Encargado de Bobinado (lo que el operario
+// da por bueno no lo controla nadie más; si hay un problema va por Retrabajos)
+// y el valor de relación, que se mide y se carga en Montaje PA.
 //
 // La tarea se finaliza ANTES (no frena el cronómetro); la tarjeta se completa
 // después. Si no la completa, queda como pendiente en su tablet.
@@ -26,11 +27,10 @@ export const FORM_BOBINA = 'ident_bobina' as const
 export const INICIO_IDENT_BOBINA = '2026-12-22'
 
 export type EtapaBobina = 'bt' | 'at'
-export type EstadoBobina = 'pendiente_at' | 'pendiente_control' | 'aprobada'
+export type EstadoBobina = 'pendiente_at' | 'completa'
 export const ESTADO_BOBINA_LABEL: Record<EstadoBobina, string> = {
   pendiente_at: 'Pendiente de AT',
-  pendiente_control: 'Pendiente de control (encargado)',
-  aprobada: 'Aprobada',
+  completa: 'Completa',
 }
 
 export interface RenglonBobina {
@@ -60,9 +60,7 @@ export function pideTarjeta(t: Pick<Tarea, 'sectorId' | 'estado' | 'tipo' | 'fin
 export const esTarjetaBobina = (c: ControlCalidad) => c.formulario === FORM_BOBINA
 
 export function estadoBobina(c: ControlCalidad): EstadoBobina {
-  if (c.validadoEn) return 'aprobada'
-  if (c.datos.at_firma_en) return 'pendiente_control'
-  return 'pendiente_at'
+  return c.datos.at_firma_en || c.validadoEn ? 'completa' : 'pendiente_at'
 }
 
 export function renglon(c: ControlCalidad, e: EtapaBobina): (RenglonBobina & { firmaPor?: string; firmaNombre?: string; firmaEn?: string; tareaId?: string }) | null {
@@ -123,7 +121,8 @@ export function nuevaTarjetaBT(p: {
 export function completarAT(c: ControlCalidad, p: {
   tareaId: string
   r: RenglonBobina
-  relacion?: { f1?: string; f2?: string; f3?: string }
+  /** Opcional. Hasta la v2.91 la cargaba el encargado. */
+  medidaExt?: string
   firmaPor: string
   firmaNombre: string
   ahora?: Date
@@ -131,34 +130,12 @@ export function completarAT(c: ControlCalidad, p: {
   const ahora = (p.ahora ?? new Date()).toISOString()
   return {
     ...c,
-    datos: { ...c.datos, ...camposRenglon('at', p.r, p.tareaId, p.firmaPor, p.firmaNombre, ahora), ...relacionACampos(p.relacion) },
+    datos: {
+      ...c.datos, ...camposRenglon('at', p.r, p.tareaId, p.firmaPor, p.firmaNombre, ahora),
+      ...(p.medidaExt?.trim() ? { medida_ext: p.medidaExt.trim() } : {}),
+    },
     actualizado: ahora,
   }
-}
-
-/** Etapa 3: control y firma del Encargado de Bobinado. */
-export function aprobarTarjeta(c: ControlCalidad, p: {
-  medidaExt: string
-  relacion?: { f1?: string; f2?: string; f3?: string }
-  obs?: string
-  usuario: string
-  ahora?: Date
-}): ControlCalidad {
-  const ahora = (p.ahora ?? new Date()).toISOString()
-  return {
-    ...c,
-    datos: { ...c.datos, medida_ext: p.medidaExt.trim(), ...relacionACampos(p.relacion) },
-    obsEncargado: p.obs?.trim() || undefined,
-    validadoPor: p.usuario, validadoEn: ahora, actualizado: ahora,
-  }
-}
-
-function relacionACampos(r?: { f1?: string; f2?: string; f3?: string }): Record<string, string> {
-  const out: Record<string, string> = {}
-  if (r?.f1?.trim()) out.rel_1 = r.f1.trim()
-  if (r?.f2?.trim()) out.rel_2 = r.f2.trim()
-  if (r?.f3?.trim()) out.rel_3 = r.f3.trim()
-  return out
 }
 
 /** Tarjetas cargadas desde una tarea (BT las crea, AT las completa). */

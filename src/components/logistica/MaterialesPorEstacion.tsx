@@ -13,6 +13,8 @@ import { minutosLaboralesLogistica } from '../../lib/calendario'
 import { fechaCorta, fmtDur, hhmm } from '../../lib/time'
 import { eliminarPreparacionMaterial, guardarPreparacionMaterial } from '../../sync/syncEngine'
 import { useAuth } from '../../auth/AuthContext'
+import LotesTarea, { useLotesTarea } from '../LotesTarea'
+import RecibosSinLote from '../RecibosSinLote'
 
 // ============================================================
 // v2.58 — TABLERO DE ENTREGA DE MATERIALES (Logística).
@@ -146,6 +148,8 @@ export default function MaterialesPorEstacion() {
       </div>
       {msg && <div className="meta" style={{ marginBottom: 10, color: 'var(--estado-fin)' }}>{msg}</div>}
 
+      {puedeOperar && <RecibosSinLote />}
+
       <div className="prep-tablero">
         <section>
           <div className="section-title">Por preparar ({tablero.porPreparar.length})</div>
@@ -218,6 +222,13 @@ function TarjetaEntrega({ i, ahora, puedeOperar, guardando, nombreMaquina, nombr
   const t = i.tarea
   const u = URGENCIA[i.urgencia]
   const ocupado = guardando === t.id
+  // v2.93: lote de los insumos de emisión manual. No bloquea la entrega física
+  // (el operario lo necesita ya), pero avisa: sin el lote el recibo no entra a SAP.
+  const lotes = useLotesTarea(t, 'logistica')
+  function entregar() {
+    if (lotes.faltan.length && !window.confirm(`Faltan los lotes de:\n\n${lotes.faltan.map((f) => `• ${f.nombre ?? f.itemCode}`).join('\n')}\n\nSin el lote, el recibo no entra a SAP. ¿Entregar igual y cargarlos después?`)) return
+    void onEntregar(i)
+  }
   const enCurso = t.estado === 'en_proceso' || t.estado === 'pausada'
   return (
     <div className={'prep-card' + (i.urgencia === 'urgente' ? ' es-urgente' : '')}>
@@ -260,6 +271,7 @@ function TarjetaEntrega({ i, ahora, puedeOperar, guardando, nombreMaquina, nombr
           </tbody>
         </table>
       </details>
+      {puedeOperar && i.etapa === 'en_preparacion' && <LotesTarea tarea={t} quien="logistica" />}
       {puedeOperar && (
         <div className="prep-acciones">
           {i.etapa === 'por_preparar' && (
@@ -267,7 +279,7 @@ function TarjetaEntrega({ i, ahora, puedeOperar, guardando, nombreMaquina, nombr
           )}
           {i.etapa === 'en_preparacion' && (
             <>
-              <button className="btn btn-primary prep-btn-ok" disabled={ocupado} onClick={() => void onEntregar(i)}>✓ Entregado</button>
+              <button className="btn btn-primary prep-btn-ok" disabled={ocupado} onClick={entregar}>✓ Entregado</button>
               <button className="btn" disabled={ocupado} onClick={() => void onDeshacer(i)} title="Volver a Por preparar">↩</button>
             </>
           )}

@@ -18,7 +18,9 @@ import { formularioPorId, itemsDe, type FormularioCalidad, type FormularioId, ty
 // Un "No" no frena nada (decisión de Lorenzo): la tarea finaliza con defecto y
 // le llega al encargado. v2.85: ya NO abre SGO solo; el encargado decide punto
 // por punto cuáles van a retrabajo.
-// Los controles de Herrería llevan firma del encargado: quedan "por validar".
+// v2.91: las planillas de sección las controla el OPERARIO. El encargado ya no
+// firma las que están bien: solo ve las que tienen algún No, las resuelve él y
+// eso no va a SGO.
 // ============================================================
 
 export type RespuestaItem = 'ok' | 'no' | 'na'
@@ -41,11 +43,13 @@ export const MARCA_CIRCUITO = 'circuito_no'
 export const CIRCUITO_ENCARGADO = 'encargado'
 export const decideElEncargado = (c?: Pick<ControlCalidad, 'datos'>): boolean => c?.datos[MARCA_CIRCUITO] === CIRCUITO_ENCARGADO
 export type EtapaFinal = 'montaje' | 'pt'
+/** v2.91: parte de retrabajo que completa el encargado (ver circuitoRetrabajo.ts). */
+export const FORM_RETRABAJO = 'retrabajo' as const
 
 export interface ControlCalidad {
   id: string
   /** v2.84: 'ident_bobina' = tarjeta de Identificación de bobina (ver calidad/bobinas.ts). */
-  formulario: FormularioId | 'ident_bobina'
+  formulario: FormularioId | 'ident_bobina' | typeof FORM_RETRABAJO
   rit: string
   version: string
   /** Solo control final: qué columna es. */
@@ -224,15 +228,14 @@ export function enRetrabajo(c: ControlCalidad): boolean {
 }
 
 /**
- * ¿Espera al encargado?
- * - Planillas que llevan su firma (Herrería, Lavado/Pintura): siempre.
- * - v2.85: las demás (Montaje PA/PO), solo si tienen algún No: como ya no se
- *   abre SGO solo, alguien tiene que decidir qué se hace con esos puntos.
+ * ¿Espera al encargado? Solo si tiene algún No (v2.91, decisión de Lorenzo: el
+ * control de secciones lo hacen los operarios, no los encargados). Los N/A no
+ * cuentan. Las de Montaje anteriores a la v2.85 ya abrieron su caso en SGO.
  */
 export function porValidar(c: ControlCalidad): boolean {
   const f = formularioPorId(c.formulario)
   if (!f || c.validadoEn || enRetrabajo(c)) return false
-  return f.requiereValidacion || (!c.etapa && c.itemsNo > 0 && decideElEncargado(c))
+  return !c.etapa && c.itemsNo > 0 && (f.requiereValidacion || decideElEncargado(c))
 }
 
 /** Aplica las decisiones del encargado sobre los puntos en No. */

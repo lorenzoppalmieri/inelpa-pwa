@@ -11,7 +11,11 @@ import {
 } from '../../lib/oee'
 
 // ============================================================
-// CUELLOS DE BOTELLA Y OEE POR ESTACIÓN (v1.97)
+// CUELLOS DE BOTELLA Y APROVECHAMIENTO DEL TURNO POR ESTACIÓN (v1.97)
+//
+// v2.88: el OEE OFICIAL es el de la pestaña KPIs (decisión de Lorenzo). Este
+// número mide otra cosa —cuánto del turno de la estación se convirtió en
+// producción— y por eso ya no se llama OEE. La cuenta no cambió.
 //
 // Pantalla COMPARTIDA: se monta igual en Producción y en SGO. Es un solo
 // componente a propósito — si fueran dos, se desincronizarían al primer cambio.
@@ -75,10 +79,10 @@ export default function CuellosView() {
     <div className="cuellos">
       <div className="card cuellos-head">
         <div>
-          <div className="section-title" style={{ margin: 0 }}>Cuellos de botella y OEE</div>
+          <div className="section-title" style={{ margin: 0 }}>Cuellos de botella</div>
           <Ayuda>
-            El OEE se calcula sobre el <strong>turno de cada estación</strong>, no sobre la duración de
-            cada transformador. Solo entran las estaciones que trabajaron en el período.
+            El aprovechamiento del turno se calcula sobre el <strong>turno de cada estación</strong>, no sobre la duración de
+            cada transformador. Solo entran las estaciones que trabajaron en el período. No es el OEE: el OEE oficial está en Eficiencia / KPIs.
           </Ayuda>
         </div>
         <select className="select" value={periodoId} onChange={(e) => setPeriodoId(e.target.value as PeriodoId)}>
@@ -92,7 +96,7 @@ export default function CuellosView() {
         <>
           {/* ---------- OEE de planta ---------- */}
           <div className="card graf-anillos">
-            <Anillo label="OEE de planta" valor={planta.oee} color={tono(planta.oee)} destacado detalle={`${estaciones.length} estación(es) con actividad`} />
+            <Anillo label="Aprovechamiento del turno" valor={planta.oee} color={tono(planta.oee)} destacado detalle={`${estaciones.length} estación(es) con actividad`} />
             <Anillo label="Disponibilidad" valor={planta.disponibilidad} color={tono(planta.disponibilidad)} detalle={`${fmtDur(planta.paradasMin)} en paradas`} />
             <Anillo label="Rendimiento" valor={planta.rendimiento} color={tono(planta.rendimiento)} detalle={`${fmtDur(planta.estandarMin)} de estándar producido`} />
             <Anillo label="Calidad" valor={planta.calidad} color={tono(planta.calidad)} detalle={`${planta.piezasOk} de ${planta.piezas} piezas`} />
@@ -145,7 +149,7 @@ export default function CuellosView() {
           )}
 
           {/* ---------- OEE por sector ---------- */}
-          <div className="section-title" style={{ margin: '18px 0 6px' }}>OEE por sector</div>
+          <div className="section-title" style={{ margin: '18px 0 6px' }}>Aprovechamiento del turno por sector</div>
           <div className="meta" style={{ marginBottom: 8 }}>Ordenado del más bajo al más alto: arriba está el que hay que mirar.</div>
           <div className="card">
             <GraficoOTabla
@@ -158,7 +162,7 @@ export default function CuellosView() {
             <thead>
               <tr>
                 <th>Sector</th><th className="num">Estaciones</th>
-                <th className="num">Disponib.</th><th className="num">Rendim.</th><th className="num">Calidad</th><th className="num">OEE</th>
+                <th className="num">Disponib.</th><th className="num">Rendim.</th><th className="num">Calidad</th><th className="num">Aprov.</th>
               </tr>
             </thead>
             <tbody>
@@ -169,7 +173,7 @@ export default function CuellosView() {
                   <td className="num" data-label="Disponib.">{pct(s.datos.disponibilidad)}</td>
                   <td className="num" data-label="Rendim.">{pct(s.datos.rendimiento)}</td>
                   <td className="num" data-label="Calidad">{pct(s.datos.calidad)}</td>
-                  <td className="num" data-label="OEE" style={{ fontWeight: 800, color: tono(s.datos.oee) }}>{pct(s.datos.oee)}</td>
+                  <td className="num" data-label="Aprov." style={{ fontWeight: 800, color: tono(s.datos.oee) }}>{pct(s.datos.oee)}</td>
                 </tr>
               ))}
             </tbody>
@@ -183,7 +187,7 @@ export default function CuellosView() {
       {/* ---------- Cola por estación ---------- */}
       <div className="section-title" style={{ margin: '18px 0 6px' }}>Cola por estación</div>
       <Ayuda>
-        Trabajo pendiente delante de cada estación, en jornadas de 8h 45m. Muestra el cuello
+        Trabajo pendiente delante de cada estación, en jornadas de 8 h 15 min. Muestra el cuello
         <strong> antes</strong> de que explote. No depende del período elegido.
       </Ayuda>
       {cola.length === 0 ? <div className="empty">Sin tareas pendientes.</div> : (

@@ -136,7 +136,9 @@ describe('firma del encargado y fila de la base', () => {
     completadoPor: 'perez.juan', completadoEn: '2026-12-15T12:00:00.000Z', actualizado: '2026-12-15T12:00:00.000Z',
   }
   it('Herrería queda por validar hasta que firma el encargado; Montaje no lo necesita', () => {
-    expect(porValidar(c)).toBe(true)
+    // v2.91: las secciones las controla el operario; el encargado solo ve los No.
+    expect(porValidar({ ...c, itemsNo: 0 })).toBe(false)
+    expect(porValidar({ ...c, itemsNo: 1 })).toBe(true)
     expect(porValidar({ ...c, validadoEn: '2026-12-15T13:00:00.000Z' })).toBe(false)
     expect(porValidar({ ...c, formulario: 'pa_dist' })).toBe(false)
   })

@@ -9,6 +9,7 @@ import { tareasEnVentana, type VentanaKPI } from '../../lib/kpi'
 import { minutosHuecoPorTarea } from '../../lib/huecos'
 import { rangoPeriodo, labelPeriodo, type Periodo } from '../../lib/periodos'
 import FiltroPeriodo from '../ui/FiltroPeriodo'
+import LimiteError from '../ui/LimiteError'
 import {
   exportarKpisCSV, exportarProgramacionCSV, hayDatosKpi, hayDatosProgramacion,
 } from '../../lib/export'
@@ -23,6 +24,7 @@ import { useRetrabajosPendientes } from './AlertaRetrabajos'
 import MensajesPlanificador from '../mensajes/MensajesPlanificador'
 import MensajesInbox, { useMensajesNoLeidos } from '../mensajes/MensajesInbox'
 import CalidadView from '../../calidad/CalidadView'
+import { abiertos, AvisoRetrabajosEncargado, useRetrabajosEncargado } from '../../calidad/RetrabajosEncargado'
 
 // Periodo de analisis del Dashboard de KPIs (v1.4). No borra datos: solo acota
 // el rango de fechas que se procesa.
@@ -43,6 +45,9 @@ export default function DashboardView() {
   const [vista, setVista] = useState<'gantt' | 'kpis' | 'planificacion' | 'andon' | 'mensajes' | 'cuellos' | 'calidad'>('gantt')
   // v1.73: contador de retrabajos para el badge de la pestaña Planificación.
   const nRetrabajos = useRetrabajosPendientes().length
+  // v2.91: retrabajos de planta que esperan al encargado (aviso + contador).
+  const nPlanta = abiertos(useRetrabajosEncargado()).length
+  const [subCalidad, setSubCalidad] = useState<'validar' | 'retrabajos'>('validar')
   // v1.18: mensajes. El planificador redacta; el encargado recibe (bandeja).
   const esCompositor = !!permisos?.cargarProgramacion
   const noLeidos = useMensajesNoLeidos()
@@ -169,6 +174,11 @@ export default function DashboardView() {
           en una línea; cada uno se abre al tocarlo. Se ven desde cualquier pestaña. */}
       <AlertasResumen conRetrabajos={!!permisos?.cargarProgramacion} onIrRetrabajos={() => setVista('planificacion')} />
 
+      {/* v2.91: el operario marcó un retrabajo -> le avisa a su encargado. */}
+      {usuario?.rol === 'encargado' && !(vista === 'calidad' && subCalidad === 'retrabajos') && (
+        <AvisoRetrabajosEncargado onIr={() => { setSubCalidad('retrabajos'); setVista('calidad') }} />
+      )}
+
       <div className="tabs tabs-nav no-print">
         <button className={'tab' + (vista === 'gantt' ? ' active' : '')} onClick={() => setVista('gantt')}><span className="nav-ico" aria-hidden="true">📈</span><span className="nav-txt-largo">Gantt operativo</span><span className="nav-txt-corto">Gantt</span></button>
         {/* v2.23: el Andon muestra cumplimiento individual por colaborador, así
@@ -178,7 +188,7 @@ export default function DashboardView() {
           <button className={'tab' + (vista === 'andon' ? ' active' : '')} onClick={() => setVista('andon')}><span className="nav-ico" aria-hidden="true">🏆</span><span className="nav-txt-largo">🏆 Andon</span><span className="nav-txt-corto">Andon</span></button>
         )}
         <button className={'tab' + (vista === 'kpis' ? ' active' : '')} onClick={() => setVista('kpis')}><span className="nav-ico" aria-hidden="true">📊</span><span className="nav-txt-largo">Eficiencia / KPIs</span><span className="nav-txt-corto">KPIs</span></button>
-        <button className={'tab' + (vista === 'cuellos' ? ' active' : '')} onClick={() => setVista('cuellos')}><span className="nav-ico" aria-hidden="true">🔎</span><span className="nav-txt-largo">Cuellos / OEE</span><span className="nav-txt-corto">Cuellos</span></button>
+        <button className={'tab' + (vista === 'cuellos' ? ' active' : '')} onClick={() => setVista('cuellos')}><span className="nav-ico" aria-hidden="true">🔎</span><span className="nav-txt-largo">Cuellos de botella</span><span className="nav-txt-corto">Cuellos</span></button>
         {verPlanificacion && !soloLectura && (
           <button className={'tab' + (vista === 'planificacion' ? ' active' : '')} onClick={() => setVista('planificacion')}><span className="nav-ico" aria-hidden="true">🗂</span><span className="nav-txt-largo">Planificacion{nRetrabajos > 0 ? ` (${nRetrabajos})` : ''}</span><span className="nav-txt-corto">Planificar{nRetrabajos > 0 ? ` (${nRetrabajos})` : ''}</span></button>
         )}
@@ -189,7 +199,7 @@ export default function DashboardView() {
         )}
         {/* v2.80: controles de calidad (firma del encargado, control final, registro). */}
         {verCalidad && (
-          <button className={'tab' + (vista === 'calidad' ? ' active' : '')} onClick={() => setVista('calidad')}><span className="nav-ico" aria-hidden="true">✅</span><span className="nav-txt-largo">✅ Calidad</span><span className="nav-txt-corto">Calidad</span></button>
+          <button className={'tab' + (vista === 'calidad' ? ' active' : '')} onClick={() => { setSubCalidad('validar'); setVista('calidad') }}><span className="nav-ico" aria-hidden="true">✅</span><span className="nav-txt-largo">✅ Calidad{nPlanta > 0 ? ` (${nPlanta})` : ''}</span><span className="nav-txt-corto">Calidad{nPlanta > 0 ? ` (${nPlanta})` : ''}</span></button>
         )}
         {/* v1.98: se retiró la pestaña "📊 Dirección". No aportaba información
             accionable y su lugar lo ocupa "Cuellos / OEE", que sí responde
@@ -202,12 +212,13 @@ export default function DashboardView() {
         </button>
       </div>
 
+      <LimiteError key={vista} nombre="esta pestaña">
       {vista === 'mensajes'
         ? (esCompositor ? <MensajesPlanificador /> : <MensajesInbox />)
         : vista === 'cuellos'
         ? <CuellosView />
         : vista === 'calidad' && verCalidad
-        ? <CalidadView />
+        ? <CalidadView key={subCalidad} subInicial={subCalidad} />
         : vista === 'andon'
         ? <AndonView />
         : vista === 'planificacion' && verPlanificacion
@@ -233,6 +244,7 @@ export default function DashboardView() {
             soloLectura={soloLectura}
             onTareaClick={permisos?.cargarProgramacion || soloLectura ? irATarea : undefined}
           />}
+      </LimiteError>
     </div>
   )
 }

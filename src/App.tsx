@@ -11,6 +11,7 @@ import SGOView from './components/sgo/SGOView'
 import MantenimientoView from './mantenimiento/MantenimientoView'
 import DisenoView from './components/diseno/DisenoView'
 import { setSoloLecturaSGO, setModoSoloLectura } from './sync/syncEngine'
+import LimiteError from './components/ui/LimiteError'
 import BannerCompetir from './components/competir/BannerCompetir'
 import type { Rol } from './types'
 
@@ -43,6 +44,7 @@ export default function App() {
     <Layout>
       {/* En la tablet del operario arranca plegado: no tapa botones ni cronómetro. */}
       {ROLES_BANNER_COMPETIR.includes(usuario.rol) && <BannerCompetir plegadoPorDefecto />}
+      <LimiteError key={usuario.id} nombre="esta pantalla">
       {usuario.rol === 'operario' ? <OperarioView />
         : usuario.rol === 'logistica' ? <LogisticaView />
         : usuario.rol === 'laboratorio' ? <LaboratorioView />
@@ -50,6 +52,7 @@ export default function App() {
         : usuario.rol === 'mantenimiento' || usuario.rol === 'mant_tecnico' ? <MantenimientoView />
         : usuario.rol === 'diseno' ? <DisenoView />
         : <DashboardView />}
+      </LimiteError>
     </Layout>
   )
 }

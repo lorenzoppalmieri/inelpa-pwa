@@ -5,7 +5,7 @@ import type {
   Mensaje, MensajeLectura, TiempoEstandar, DespachoTrafo, FleteInterno, TareaLaboratorio,
   PlantillaRecurrente,
   ColaboradorEpp, EntregaEpp, SolicitudEpp, ReglaEpp,
-  LineaReceta, PreparacionMaterial, ArticuloSap,
+  LineaReceta, PreparacionMaterial, ArticuloSap, OfComponentes, LotesConsumo,
 } from '../types'
 import type { EventoSGO, AccionSGO, AuditoriaSGO } from '../sgo/types'
 import type { IndicadorSGO, MedicionIndicadorSGO } from '../sgo/indicadores'
@@ -69,6 +69,8 @@ export class InelpaDB extends Dexie {
   preparacionesMaterial!: Table<PreparacionMaterial, string>
   // v2.70: artículos de las OF de SAP vigentes (para saber si piden lote).
   articulosSap!: Table<ArticuloSap, string>
+  ofComponentes!: Table<OfComponentes, string>
+  lotesConsumo!: Table<LotesConsumo, string>
   personalLogistica!: Table<PersonalLogistica, string>
   // v2.80 — controles de calidad (planillas RIT 8.5.1 en digital).
   controlesCalidad!: Table<ControlCalidad, string>
@@ -256,6 +258,11 @@ export class InelpaDB extends Dexie {
     // por ficha de laboratorio (el control final del trafo).
     this.version(37).stores({
       controlesCalidad: 'id, tareaId, laboratorioId, formulario',
+    })
+    // v2.93 — componentes manuales con lote de cada OF y los lotes cargados.
+    this.version(38).stores({
+      ofComponentes: 'id',
+      lotesConsumo: 'id, tareaId',
     })
   }
 }

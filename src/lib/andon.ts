@@ -4,8 +4,8 @@ import { componentePorCodigo } from '../data/catalogo'
 import { cantidadTarea } from './saldoOF'
 
 // ============================================================
-// ANDON — calculo de cumplimiento mensual por area + escala de premios.
-//  Premio POR EQUIPO POR AREA (no individual). Se compara lo terminado en el
+// ANDON — calculo de cumplimiento mensual por area (v2.88: sin premios).
+//  Se compara lo terminado en el
 //  mes contra el objetivo que carga el planificador.
 // ============================================================
 export interface AndonAreaDef { id: AndonAreaId; label: string }
@@ -55,8 +55,8 @@ export function esRetrabajoArea(t: Tarea, area: AndonAreaId): boolean {
   return esReparacion(t) && SECTORES_AREA[area].includes(t.sectorId)
 }
 
-// v2.23: el drill-down del Andon necesita bajar del AREA (que es como se pagan
-// los premios) a los SECTORES concretos, que es como estan cargadas las tareas.
+// v2.23: el drill-down del Andon necesita bajar del AREA (que es como se carga
+// el objetivo) a los SECTORES concretos, que es como estan cargadas las tareas.
 // Ojo que no es 1 a 1: 'montaje_dist' son PA y PO, y 'corte_conformado' aparece
 // en las dos herrerias.
 export function sectoresDeArea(area: AndonAreaId): SectorId[] {
@@ -79,17 +79,22 @@ export function areasDeSectores(sectores: SectorId[]): AndonAreaId[] {
   return [...set]
 }
 
-// Escala de premios por % de cumplimiento (terminado / objetivo).
-//  <80%       -> rojo        : sin premio
-//  81% a 90%  -> verde       : premio parcial
-//  91% a 99%  -> verde fuerte: premio parcial
-//  100%       -> violeta     : premio completo de produccion
+// Escala de color por % de cumplimiento (terminado / objetivo).
+// v2.88: el Andon dejó de estar atado a premios (decisión de Lorenzo): quedan
+// los mismos cortes, solo como semáforo.
 export interface Tier { id: string; label: string; clase: string }
 export function tierDe(pct: number): Tier {
-  if (pct >= 1.00) return { id: 'violeta', label: '100% · premio completo', clase: 'andon-violeta' }
-  if (pct >= 0.91) return { id: 'verde_fuerte', label: '91–99% · premio parcial', clase: 'andon-verde3' }
-  if (pct >= 0.80) return { id: 'verde', label: '81–90% · premio parcial', clase: 'andon-verde1' }
-  return { id: 'rojo', label: '<80% · sin premio', clase: 'andon-rojo' }
+  if (pct >= 1.00) return { id: 'violeta', label: 'Objetivo cumplido', clase: 'andon-violeta' }
+  if (pct >= 0.91) return { id: 'verde_fuerte', label: '91 a 99% del objetivo', clase: 'andon-verde3' }
+  if (pct >= 0.80) return { id: 'verde', label: '80 a 90% del objetivo', clase: 'andon-verde1' }
+  return { id: 'rojo', label: 'Menos de 80% del objetivo', clase: 'andon-rojo' }
+}
+/** v2.88: sin objetivo cargado no hay con qué comparar. No es un incumplimiento. */
+export const TIER_SIN_OBJETIVO: Tier = { id: 'sin_objetivo', label: 'Falta cargar el objetivo', clase: 'andon-sin' }
+
+/** % para mostrar, redondeado hacia ABAJO: 99,5% no puede leerse como "100%". */
+export function pctVisible(pct: number): number {
+  return Math.floor(pct * 100 + 1e-9)
 }
 
 export interface FilaAndon {
@@ -116,6 +121,6 @@ export function calcularAndon(
     const retrabajos = repMes.filter((t) => esRetrabajoArea(t, area.id)).length
     const objetivo = objetivos.get(area.id) ?? 0
     const pct = objetivo > 0 ? terminados / objetivo : 0
-    return { area, terminados, objetivo, pct, tier: tierDe(pct), retrabajos }
+    return { area, terminados, objetivo, pct, tier: objetivo > 0 ? tierDe(pct) : TIER_SIN_OBJETIVO, retrabajos }
   })
 }

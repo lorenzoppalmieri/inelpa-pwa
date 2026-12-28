@@ -4,14 +4,14 @@ import { db } from '../../db/dexie'
 import { useAuth } from '../../auth/AuthContext'
 import type { AndonAreaId, Objetivo, Tarea } from '../../types'
 import { periodoMensual } from '../../types'
-import { ANDON_AREAS, calcularAndon, type AndonAreaDef } from '../../lib/andon'
+import { ANDON_AREAS, calcularAndon, pctVisible, type AndonAreaDef } from '../../lib/andon'
 import { etiquetaVentana, type VentanaCierre } from '../../lib/cierreObjetivos'
 import { isoWeek } from '../../lib/time'
 import CierreArea from './CierreArea'
 import { guardarObjetivo } from '../../sync/syncEngine'
 
 // ============================================================
-// ANDON — tablero de cumplimiento mensual por area + premios por equipo.
+// ANDON — tablero de cumplimiento mensual por area.
 //
 // v2.23: pasa a ser tambien la herramienta de CIERRE de la semana y del mes.
 //  - las tarjetas se clickean y entran al detalle por colaborador (CierreArea);
@@ -64,7 +64,7 @@ export default function AndonView() {
       <div className="card-header" style={{ marginBottom: 12 }}>
         <div>
           <div className="section-title" style={{ margin: 0, textTransform: 'capitalize' }}>ANDON · {mesLabel}</div>
-          <div className="meta">Objetivos del mes · premios por equipo/área (no individuales)</div>
+          <div className="meta">Objetivos del mes por área</div>
         </div>
         {permisos?.cargarProgramacion && (
           <button className="btn" onClick={() => setEditar((v) => !v)}>{editar ? 'Cerrar' : '⚙ Configurar objetivos'}</button>
@@ -76,7 +76,7 @@ export default function AndonView() {
       {/* v2.23: qué "foto" se está mirando. La semana es para el control de los
           lunes; el mes, para el cierre. El selector solo afecta al DETALLE por
           colaborador — las tarjetas de abajo siguen siendo del mes en curso,
-          porque el premio por equipo es mensual y no cambia de regla. */}
+          porque el objetivo del área es mensual. */}
       <SelectorVentana ventana={ventana} onCambio={setVentana} />
 
       <div className="andon-grid">
@@ -91,7 +91,7 @@ export default function AndonView() {
               <span className="andon-real">{f.terminados}</span>
               <span className="andon-obj"> / {f.objetivo || '—'}</span>
             </div>
-            <div className="andon-pct">{f.objetivo > 0 ? `${Math.round(f.pct * 100)}%` : 'sin objetivo'}</div>
+            <div className="andon-pct">{f.objetivo > 0 ? `${pctVisible(f.pct)}%` : 'sin objetivo'}</div>
             <div className="andon-barra"><span style={{ width: `${Math.min(100, f.pct * 100)}%` }} /></div>
             <div className="andon-tier">{f.tier.label}</div>
             {f.retrabajos > 0 && <div className="andon-retra">⚠ {f.retrabajos} retrabajo(s)</div>}
@@ -101,10 +101,11 @@ export default function AndonView() {
       </div>
 
       <div className="legend" style={{ marginTop: 14 }}>
-        <span><i className="andon-rojo" /> &lt;80% · sin premio</span>
-        <span><i className="andon-verde1" /> 81–90% · premio parcial</span>
-        <span><i className="andon-verde3" /> 91–99% · premio parcial</span>
-        <span><i className="andon-violeta" /> 100% · premio completo</span>
+        <span><i className="andon-rojo" /> Menos de 80%</span>
+        <span><i className="andon-verde1" /> 80 a 90%</span>
+        <span><i className="andon-verde3" /> 91 a 99%</span>
+        <span><i className="andon-violeta" /> Objetivo cumplido</span>
+        <span><i className="andon-sin" /> Sin objetivo cargado</span>
       </div>
     </div>
   )
@@ -127,6 +128,7 @@ function SelectorVentana({ ventana, onCambio }: {
   const meses = useMemo(() => {
     const out: { anio: number; mes: number; label: string }[] = []
     const d = new Date()
+    d.setDate(1) // v2.88: un día 31, restar un mes caía de nuevo en el mismo mes
     for (let i = 0; i < 6; i++) {
       out.push({
         anio: d.getFullYear(), mes: d.getMonth(),

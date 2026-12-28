@@ -33,6 +33,16 @@ Deno.serve(
       if (error) throw new Error(error.message)
       return data
     },
+    ofsALeer: async (limite) => {
+      const { data, error } = await supabase.rpc('sap_ofs_a_leer', { p_limite: limite })
+      if (error) throw new Error(error.message)
+      return data
+    },
+    guardarComponentes: async (docEntry, lineas) => {
+      const { data, error } = await supabase.rpc('sap_of_componentes_guardar', { p_doc_entry: docEntry, p_lineas: lineas })
+      if (error) throw new Error(error.message)
+      return data
+    },
     log: (linea) => console.log(linea),
   }),
 )

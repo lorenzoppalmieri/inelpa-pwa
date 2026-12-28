@@ -85,3 +85,19 @@ describe('v2.83: traza de cada llamada al Service Layer', () => {
     expect(limpiarTraza('no es lista')).toBeNull()
   })
 })
+
+describe('v2.93: componentes manuales con lote de cada OF', () => {
+  it('entrega las OF a leer y guarda solo líneas válidas', async () => {
+    const guardado: unknown[] = []
+    const h = crearHandlerMovimientos({
+      tokenEsperado: TOKEN, tomar: async () => [], resultado: async () => ({ ok: true }),
+      ofsALeer: async () => [{ docEntry: 1684 }],
+      guardarComponentes: async (d, l) => { guardado.push([d, l]); return { ok: true } },
+    })
+    expect(await (await h(post({ accion: 'ofs_a_leer' }))).json()).toEqual({ ok: true, ofs: [{ docEntry: 1684 }] })
+    const linea = { linea: 1, itemCode: 'PLACOB0000013', nombre: 'Planchuela', porUnidad: 11.5, uom: 'Kg', almacen: 'ALM03' }
+    expect((await h(post({ accion: 'of_componentes', docEntry: 1684, lineas: [{ ...linea, otro: 1 }, { itemCode: 'X' }, null] }))).status).toBe(200)
+    expect(guardado).toEqual([[1684, [linea]]])
+    expect((await h(post({ accion: 'of_componentes', docEntry: 'x', lineas: [] }))).status).toBe(400)
+  })
+})

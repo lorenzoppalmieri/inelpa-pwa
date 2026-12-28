@@ -85,14 +85,20 @@ function periodosHasta(periodo: string, frecuencia: FrecuenciaKPI = 'mensual', c
   })
 }
 
+/**
+ * v2.88 — fecha contra la que se mide el cumplimiento: la PRIMERA planificada.
+ * Con `inicioPlanificado`, mover una tarea atrasada en el Gantt la volvía cumplida.
+ */
+const planOriginal = (t: Tarea): string | undefined => t.inicioPlanificadoOriginal ?? t.inicioPlanificado
+
 function calcular(clave: ClaveCalculoKPI, area: AreaSGOId, periodo: string, d: DatosKPIAutomaticos, frecuencia: FrecuenciaKPI = 'mensual'): number | undefined {
   const ahora = new Date().toISOString()
   if (clave === 'produccion_cumplimiento') {
-    const finPlanificado = (t: Tarea) => t.inicioPlanificado ? sumarMinutosLaborables(t.inicioPlanificado, Math.max(0, t.tiempoEstandarMin)) : undefined
+    const finPlanificado = (t: Tarea) => { const plan = planOriginal(t); return plan ? sumarMinutosLaborables(plan, Math.max(0, t.tiempoEstandarMin)) : undefined }
     const base = d.tareas.filter((t) => {
       const fin = finPlanificado(t)
       return SECTOR_A_AREA[t.sectorId] === area && t.tipo !== 'reparacion' &&
-        enPeriodo(t.inicioPlanificado, periodo, frecuencia) && noDespuesDe(fin, ahora)
+        enPeriodo(planOriginal(t), periodo, frecuencia) && noDespuesDe(fin, ahora)
     })
     const enFecha = base.filter((t) => t.estado === 'finalizada' && noDespuesDe(t.finReal, finPlanificado(t))).length
     return base.length ? redondear(enFecha / base.length * 100) : undefined
@@ -145,17 +151,17 @@ export function detalleKPIAutomatico(indicador: IndicadorSGO, d: DatosKPIAutomat
   }
   const ahora = new Date().toISOString()
   if (clave === 'produccion_cumplimiento') {
-    const finPlanificado = (t: Tarea) => t.inicioPlanificado ? sumarMinutosLaborables(t.inicioPlanificado, Math.max(0, t.tiempoEstandarMin)) : undefined
+    const finPlanificado = (t: Tarea) => { const plan = planOriginal(t); return plan ? sumarMinutosLaborables(plan, Math.max(0, t.tiempoEstandarMin)) : undefined }
     const base = d.tareas.filter((t) => {
       const fin = finPlanificado(t)
       return SECTOR_A_AREA[t.sectorId] === area && t.tipo !== 'reparacion' &&
-        enPeriodo(t.inicioPlanificado, periodo, frecuencia) && noDespuesDe(fin, ahora)
+        enPeriodo(planOriginal(t), periodo, frecuencia) && noDespuesDe(fin, ahora)
     })
     const cumple = (t: Tarea) => t.estado === 'finalizada' && noDespuesDe(t.finReal, finPlanificado(t))
     const cumplidas = base.filter(cumple).length
     return {
-      formula: 'Tareas finalizadas antes del fin planificado ÷ tareas cuyo fin planificado ya venció × 100.', numerador: cumplidas, denominador: base.length, evolucion,
-      registros: base.map((t) => ({ id: t.id, fecha: t.inicioPlanificado, referencia: t.nroTransformador || t.modelo || t.id,
+      formula: 'Tareas finalizadas antes del fin planificado ORIGINAL ÷ tareas cuyo fin original ya venció × 100. Reprogramar en el Gantt no cambia la fecha original.', numerador: cumplidas, denominador: base.length, evolucion,
+      registros: base.map((t) => ({ id: t.id, fecha: planOriginal(t), referencia: t.nroTransformador || t.modelo || t.id,
         detalle: `${sectorLabel(t.sectorId)} · ${t.estado.replace('_', ' ')}`, resultado: cumple(t) ? 'cumple' : 'no_cumple' })),
     }
   }

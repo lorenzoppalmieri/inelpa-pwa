@@ -812,12 +812,14 @@ button.logi-kpi, button.card { color: inherit; font: inherit; }
 .andon-verde2  { --tier: #22c55e; }
 .andon-verde3  { --tier: #15803d; }
 .andon-violeta { --tier: #a855f7; }
+.andon-sin     { --tier: #94a3b8; }
 .legend i.andon-rojo    { background: #ef4444; }
 .legend i.andon-amarillo{ background: #eab308; }
 .legend i.andon-verde1  { background: #4ade80; }
 .legend i.andon-verde2  { background: #22c55e; }
 .legend i.andon-verde3  { background: #15803d; }
 .legend i.andon-violeta { background: #a855f7; }
+.legend i.andon-sin     { background: #94a3b8; }
 
 /* Tarjeta enfocada desde el Gantt (resaltado temporal). */
 .card-foco { outline: 3px solid var(--azul-claro); outline-offset: 2px; animation: foco-pulse 1s ease-in-out 2; }

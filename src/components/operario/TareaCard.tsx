@@ -13,15 +13,18 @@ import { componentePorCodigo } from '../../data/catalogo'
 import { cantidadTarea } from '../../lib/saldoOF'
 import MaterialesTarea from '../MaterialesTarea'
 import { MAX_LOTE, requiereLote, validarLote } from '../../lib/loteProducido'
+import LotesTarea, { useLotesTarea } from '../LotesTarea'
 import { tiempoNetoMin } from '../../lib/kpi'
 import ModalParada from './ModalParada'
 import ConfirmarAccion from '../ui/ConfirmarAccion'
+import PreguntaCalidad from './PreguntaCalidad'
 import VisorPlano from '../planos/VisorPlano'
 import { generarAvisoDesdeParada, esCausaMantenimiento } from '../../mantenimiento/avisos'
 import { noConformidadDesdeDefectoTarea, noConformidadDesdeParada, paradasCalidad } from '../../sgo/integraciones'
 import ChecklistCalidad, { type ResultadoChecklist } from '../../calidad/ChecklistCalidad'
 import { CIRCUITO_ENCARGADO, MARCA_CIRCUITO, esDefectoDePlanilla, formularioParaTarea, idControlTarea, textoDefecto, type ControlCalidad } from '../../calidad/controles'
-import type { FormularioId } from '../../calidad/formularios'
+import { constructivoDe, type FormularioId } from '../../calidad/formularios'
+import { defectoVaAlEncargado, paradaVaAlEncargado } from '../../calidad/circuitoRetrabajo'
 import { guardarControlCalidad } from '../../sync/syncEngine'
 import { ModalTarjetaOperario, useTarjetasBobina } from '../../calidad/TarjetaBobina'
 import { pideTarjeta, tarjetasDeTarea } from '../../calidad/bobinas'
@@ -89,6 +92,8 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
   const reqLote = requiereLote(tarea, orden, articulo)
   const [lote, setLote] = useState(tarea.loteProducido ?? '')
   const [errLote, setErrLote] = useState('')
+  // v2.93: lote de los semielaborados que consume (emisión manual en SAP).
+  const lotesSemis = useLotesTarea(tarea, 'operario')
   const [asignando, setAsignando] = useState(false)
 
   /** Asigna (o desasigna) el responsable REAL de la tarea. Escribe en Dexie y
@@ -114,6 +119,8 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
     datosBobinado: DatosBobinado | null
     loteProducido?: string
   }>(null)
+  // v2.88: sectores sin planilla: OK / con defecto / volver.
+  const [calidadSimple, setCalidadSimple] = useState<null | { datosBobinado: DatosBobinado | null; loteProducido?: string }>(null)
   const [paradaPendiente, setParadaPendiente] = useState<{ causa: CausaParada; obs: string } | null>(null)
   // v2.84: tarjeta "Identificación de bobina" (Bobinado BT/AT, después de finalizar).
   const etapaBobina = pideTarjeta(tarea)
@@ -164,7 +171,9 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
     setModal(false)
     const p = { id: crypto.randomUUID(), tareaId: tarea.id, causa, inicio: new Date().toISOString(), observacion: obs || undefined }
     await guardarTarea({ ...tarea, estado: 'pausada', paradas: [...tarea.paradas, p] })
-    if (paradasCalidad({ ...tarea, paradas: [p] }).length) {
+    // v2.91: los retrabajos ya no van directo a SGO. Le aparecen al encargado,
+    // que registra la causa y recién ahí los manda (ver calidad/circuitoRetrabajo).
+    if (paradasCalidad({ ...tarea, paradas: [p] }).length && !paradaVaAlEncargado(p)) {
       void noConformidadDesdeParada(tarea, p, usuario?.usuario ?? 'produccion')
     }
     // v1.66: puente Produccion -> Mantenimiento. La parada con causa mant_*
@@ -248,6 +257,11 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
       setErrLote('')
       loteProducido = v.lote
     }
+    // v2.93: sin el lote de las piezas que usó, SAP no acepta la emisión ni el recibo.
+    if (lotesSemis.faltan.length) {
+      window.alert(`Falta cargar el lote de:\n\n${lotesSemis.faltan.map((f) => `• ${f.nombre ?? f.itemCode}`).join('\n')}\n\nCompletalo en "Lote de las piezas que usaste" y tocá Guardar lote.`)
+      return
+    }
     // v2.80: si el sector tiene planilla RIT, se completa la planilla en vez
     // del "¿la pieza está OK?". La tarea se cierra cuando se guarda la planilla.
     const fid = formularioParaTarea(tarea, componentePorCodigo(tarea.componenteCodigo)?.categoria)
@@ -259,10 +273,8 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
       })
       return
     }
-    const ok = window.confirm('Control de calidad: ¿la pieza esta OK? (Aceptar = OK, Cancelar = con defecto)')
-    let defecto: string | undefined
-    if (!ok) defecto = window.prompt('Describir el defecto / rechazo:') || 'Defecto no especificado'
-    await cerrarTarea(ok, defecto, datosBobinado, loteProducido)
+    // v2.88: antes era confirm() (Cancelar = defecto). Ver PreguntaCalidad.
+    setCalidadSimple({ datosBobinado, loteProducido })
   }
 
   // v2.80: guarda la planilla y cierra la tarea con su resultado. Un "No" no
@@ -308,7 +320,8 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
     // v2.85: acá estaba el disparo automático a SGO. Si el defecto salió de una
     // planilla lo decide el encargado; el automático queda solo para los sectores
     // sin planilla ("¿la pieza está OK?"), que no tienen ese paso.
-    if (!ok && !esDefectoDePlanilla(defecto)) void noConformidadDesdeDefectoTarea(tareaFinalizada, usuario?.usuario ?? 'produccion')
+    // v2.91: ese también pasa primero por el encargado.
+    if (!ok && !esDefectoDePlanilla(defecto) && !defectoVaAlEncargado(tareaFinalizada)) void noConformidadDesdeDefectoTarea(tareaFinalizada, usuario?.usuario ?? 'produccion')
 
     // v1.37: PUENTE A LABORATORIO. Al finalizar una tarea de Montaje PO, el trafo
     // está terminado -> se crea automáticamente una tarea de ensayo (una sola vez).
@@ -487,6 +500,7 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
           {errLote && <div className="error-msg" style={{ textAlign: 'left' }}>{errLote}</div>}
         </div>
       )}
+      {(tarea.estado === 'en_proceso' || tarea.estado === 'pausada') && <LotesTarea tarea={tarea} quien="operario" />}
       {tarea.loteProducido && tarea.estado === 'finalizada' && (
         <div className="meta" style={{ marginBottom: 10 }}>Lote: <strong>{tarea.loteProducido}</strong></div>
       )}
@@ -660,11 +674,21 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
         <ChecklistCalidad
           formularioId={checklist.formularioId}
           elegirHerreria={checklist.elegirHerreria}
+          constructivo={constructivoDe(comp?.descripcion, tarea.modelo)}
           encabezado={detallePieza}
           quien={`Colaborador: ${responsable ?? usuario?.nombre ?? ''}`}
           textoGuardar="Guardar y finalizar"
           onGuardar={guardarChecklist}
           onCancelar={() => setChecklist(null)}
+        />
+      )}
+
+      {calidadSimple && (
+        <PreguntaCalidad
+          detalle={detallePieza}
+          onOk={() => { const c = calidadSimple; setCalidadSimple(null); void cerrarTarea(true, undefined, c.datosBobinado, c.loteProducido) }}
+          onDefecto={(texto) => { const c = calidadSimple; setCalidadSimple(null); void cerrarTarea(false, texto, c.datosBobinado, c.loteProducido) }}
+          onVolver={() => setCalidadSimple(null)}
         />
       )}
 

@@ -135,6 +135,9 @@ export class ServiceLayer {
     let r = await this.crudo(metodo, ruta, cuerpo)
     if (r.status !== 200 && r.status !== 201 && r.status !== 204 && clasificarError(r.status, r.data) === 'sesion') {
       this.log('SAP: la sesión venció, se vuelve a iniciar')
+      // Renovar la sesión es normal (vence a los 30 min): ese 401 no va al detalle
+      // que ve Planificación, donde parecía la causa del error.
+      this.traza.pop()
       const l = await this.login()
       if (l.status !== 200) return l
       r = await this.crudo(metodo, ruta, cuerpo)

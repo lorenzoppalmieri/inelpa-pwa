@@ -47,6 +47,12 @@ describe('KPI retrabajos del área (Matriz) = expedientes de retrabajo', () => {
 })
 
 describe('KPI cumplimiento de producción (SGO)', () => {
+  it('v2.88: reprogramar en el Gantt no la vuelve cumplida', () => {
+    const movida = { ...tarea('movida', '2026-09-03T10:30:00.000Z'), inicioPlanificado: '2026-09-03T10:00:00.000Z' }
+    const con = (t: Tarea) => resolverKPIAutomaticos([indicador], { tareas: [t], laboratorio: [], tareasLogistica: [], eventos: [], acciones: [] })[0].valorActual
+    expect(con({ ...movida, inicioPlanificadoOriginal: '2026-09-01T10:00:00.000Z' })).toBe(0)
+    expect(con(movida)).toBe(100) // sin la foto (SQL sin correr) se comporta como antes
+  })
   it('compara el fin real con el planificado en ms, aunque vengan en distinto formato', () => {
     const datos = {
       tareas: [

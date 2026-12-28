@@ -2,7 +2,7 @@ import type { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/
 import { db } from '../db/dexie'
 import { supabase, SUPABASE_HABILITADO } from '../lib/supabaseClient'
 import { traerTabla, traerTodoDe, type ConsultaPaginable } from '../lib/supabaseFetch'
-import type { Rol, SyncOp, Tarea, Parada, OrdenProduccion, Semielaborado, SectorId, Objetivo, TareaLogistica, SolicitudLogistica, PreparacionMaterial, Feriado, Ausencia, CorteLuz, Mensaje, MensajeLectura, TiempoEstandar, DespachoTrafo, FleteInterno, TareaLaboratorio, PlantillaRecurrente, ColaboradorEpp, EntregaEpp, SolicitudEpp, ReglaEpp } from '../types'
+import type { Rol, SyncOp, Tarea, Parada, OrdenProduccion, Semielaborado, SectorId, Objetivo, TareaLogistica, SolicitudLogistica, PreparacionMaterial, LotesConsumo, Feriado, Ausencia, CorteLuz, Mensaje, MensajeLectura, TiempoEstandar, DespachoTrafo, FleteInterno, TareaLaboratorio, PlantillaRecurrente, ColaboradorEpp, EntregaEpp, SolicitudEpp, ReglaEpp } from '../types'
 import type { EventoSGO, AccionSGO, AuditoriaSGO } from '../sgo/types'
 import type { IndicadorSGO, MedicionIndicadorSGO } from '../sgo/indicadores'
 import type { ControlProgramadoSGO, EjecucionControlSGO } from '../sgo/controles'
@@ -13,7 +13,7 @@ import { controlCalidadFromRow, controlCalidadToRow, type ControlCalidad, type C
 import { registrarError } from '../lib/registroErrores'
 import type { ActividadAgendaISO } from '../sgo/agendaISO'
 import type { ComentarioTareaSGO, TareaSGO } from '../sgo/tareasSGO'
-import { setFeriados, setAusencias } from '../lib/calendario'
+import { setFeriados, setAusencias, setJornadasEspeciales } from '../lib/calendario'
 import { setCortesLuz } from '../lib/cortesLuz'
 import { procesarColaAvisosMant } from '../mantenimiento/avisos'
 import { exigirPermisoBorradoSGO, exigirPermisoGestionAgendaISO, exigirPermisoGuardarTareaSGO } from '../sgo/permisos'
@@ -24,6 +24,7 @@ import {
   lineaRecetaFromRow, type LineaRecetaRow,
   preparacionFromRow, preparacionToRow, type PreparacionMaterialRow,
   articuloSapFromRow, type ArticuloSapRow,
+  lotesConsumoFromRow, lotesConsumoToRow, ofComponentesFromRow, type LotesConsumoRow, type OfComponentesRow,
   type ColaboradorEppRow, type EntregaEppRow, type SolicitudEppRow, type ReglaEppRow,
   tareaToRow, paradaToRow, ordenToRow, semiToRow, objetivoToRow, tareaLogToRow, solicitudLogToRow, feriadoToRow, ausenciaToRow, corteLuzToRow, mensajeToRow, lecturaToRow, estandarToRow, despachoToRow, fleteToRow, laboratorioToRow, plantillaToRow, eventoSGOToRow, accionSGOToRow, indicadorSGOToRow, medicionIndicadorSGOToRow, controlProgramadoSGOToRow, ejecucionControlSGOToRow, actividadAgendaISOToRow, tareaSGOToRow, comentarioTareaSGOToRow,
   colaboradorEppToRow, entregaEppToRow, solicitudEppToRow, reglaEppToRow,
@@ -131,7 +132,9 @@ async function asegurarSesion(): Promise<boolean> {
 // auto-shift, tiempo neto y KPIs en toda la app). Se llama al cargar y al cambiar.
 export async function recargarFeriadosCalendario(): Promise<void> {
   const fs = await db.feriados.toArray()
-  setFeriados(fs.map((f) => f.fecha))
+  // v2.89: una jornada especial NO es un día cerrado: va en su propio registro.
+  setFeriados(fs.filter((f) => !f.esJornadaReducida).map((f) => f.fecha))
+  setJornadasEspeciales(fs.filter((f) => f.esJornadaReducida).map((f) => ({ fecha: f.fecha, desde: f.horaDesde, hasta: f.horaHasta })))
 }
 
 // v2.04: vuelca las ausencias de Dexie al motor de calendario. Es el equivalente
@@ -218,6 +221,7 @@ export async function fetchInicial(rol?: Rol): Promise<'ok' | 'sin_sesion' | 'er
       db.plantillasRecurrentes.clear(), db.datosTecnicos.clear(),
       db.colaboradoresEpp.clear(), db.entregasEpp.clear(), db.solicitudesEpp.clear(), db.reglasEpp.clear(),
       db.materialesReceta.clear(), db.preparacionesMaterial.clear(), db.articulosSap.clear(),
+      db.ofComponentes.clear(), db.lotesConsumo.clear(),
     ])
 
     // ---- TAREAS + PARADAS (las únicas que se acotan por ventana) ----
@@ -271,7 +275,7 @@ export async function fetchInicial(rol?: Rol): Promise<'ok' | 'sin_sesion' | 'er
       : traerTodoDeEstricto<ControlCalidadRow>('controles_calidad', () =>
           sb.from('controles_calidad').select('*').order('id') as unknown as ConsultaPaginable<ControlCalidadRow>, 1)
 
-    const [maqs, usrs, uss, ords, semis, objs, tlog, slog, fers, auss, cortes, msgs, lects, ests, desp, flts, labs, plts, eventosSgo, accionesSgo, indicadoresSgo, medicionesSgo, auditoriaSgo, controlesSgo, ejecucionesSgo, agendaIso, tareasSgo, comentariosTareasSgo, dtec, eppCol, eppEnt, eppSol, eppReg, recetas, preps, artsSap] = await Promise.all([
+    const [maqs, usrs, uss, ords, semis, objs, tlog, slog, fers, auss, cortes, msgs, lects, ests, desp, flts, labs, plts, eventosSgo, accionesSgo, indicadoresSgo, medicionesSgo, auditoriaSgo, controlesSgo, ejecucionesSgo, agendaIso, tareasSgo, comentariosTareasSgo, dtec, eppCol, eppEnt, eppSol, eppReg, recetas, preps, artsSap, ofsComp, lotesCons] = await Promise.all([
       traerTodo('maquinas'),
       supabase.from('usuarios').select('id, nombre, usuario, rol, grupo_nomina, activo'),
       supabase.from('usuario_sectores').select('usuario_id, sector_id'),
@@ -313,6 +317,11 @@ export async function fetchInicial(rol?: Rol): Promise<'ok' | 'sin_sesion' | 'er
       traerTodo('preparaciones_material'),
       // v2.70: artículos de las OF de SAP vigentes (maneja lote). Sin la vista: vacío, no rompe.
       traerTodo('v_articulos_sap_vigentes'),
+      // v2.93: componentes manuales con lote y lotes cargados (sin el SQL: vacío, no rompe).
+      traerTodo('sap_of_componentes'),
+      traerTodoDe<LotesConsumoRow>('lotes_consumo', () =>
+        sb.from('lotes_consumo').select('*').gte('actualizado_en', new Date(Date.now() - 90 * 86400000).toISOString())
+          .order('id') as unknown as ConsultaPaginable<LotesConsumoRow>),
     ])
 
     // Maquinas
@@ -337,6 +346,8 @@ export async function fetchInicial(rol?: Rol): Promise<'ok' | 'sin_sesion' | 'er
     // v2.57: recetas de SAP (materiales de cada tarea, solo lectura)
     if (recetas.data) await db.materialesReceta.bulkPut((recetas.data as LineaRecetaRow[]).map(lineaRecetaFromRow))
     if (preps.data) await db.preparacionesMaterial.bulkPut((preps.data as PreparacionMaterialRow[]).map(preparacionFromRow))
+    if (ofsComp.data) await db.ofComponentes.bulkPut((ofsComp.data as OfComponentesRow[]).map(ofComponentesFromRow))
+    await db.lotesConsumo.bulkPut(lotesCons.map(lotesConsumoFromRow))
     if (artsSap.data) await db.articulosSap.bulkPut((artsSap.data as ArticuloSapRow[]).map(articuloSapFromRow))
 
     // Semielaborados
@@ -557,6 +568,15 @@ async function onPreparacionChange(payload: Payload) {
   await db.preparacionesMaterial.put(preparacionFromRow(payload.new as unknown as PreparacionMaterialRow))
 }
 
+async function onOfComponentesChange(payload: Payload) {
+  if (payload.eventType === 'DELETE') { await db.ofComponentes.delete((payload.old as { id: string }).id); return }
+  await db.ofComponentes.put(ofComponentesFromRow(payload.new as unknown as OfComponentesRow))
+}
+async function onLotesConsumoChange(payload: Payload) {
+  if (payload.eventType === 'DELETE') { await db.lotesConsumo.delete((payload.old as { id: string }).id); return }
+  await db.lotesConsumo.put(lotesConsumoFromRow(payload.new as unknown as LotesConsumoRow))
+}
+
 async function onSolicitudLogChange(payload: Payload) {
   if (payload.eventType === 'DELETE') { await db.solicitudesLogistica.delete((payload.old as { id: string }).id); return }
   await db.solicitudesLogistica.put(solicitudLogFromRow(payload.new as unknown as SolicitudLogisticaRow))
@@ -725,6 +745,8 @@ function suscribirRealtime() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'tareas_logistica' }, onTareaLogChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'solicitudes_logistica' }, onSolicitudLogChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'preparaciones_material' }, onPreparacionChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'sap_of_componentes' }, onOfComponentesChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'lotes_consumo' }, onLotesConsumoChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'feriados' }, onFeriadoChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'ausencias' }, onAusenciaChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'cortes_luz' }, onCorteLuzChange)
@@ -958,6 +980,7 @@ async function empujar(op: SyncOp): Promise<EmpujeResultado> {
         : op.entidad === 'regla_epp' ? 'epp_reglas'
         : op.entidad === 'personal_logistica' ? 'logistica_personal'
         : op.entidad === 'control_calidad' ? 'controles_calidad'
+        : op.entidad === 'lotes_consumo' ? 'lotes_consumo'
         : 'paradas'
       const { error } = await supabase.from(tabla).delete().eq('id', op.entidadId)
       if (error) return fallo(`delete ${op.entidad}`, error.message)
@@ -1061,6 +1084,13 @@ async function empujar(op: SyncOp): Promise<EmpujeResultado> {
         if (upd.error) return fallo('update evento_sgo', upd.error.message)
         if (!upd.data?.length) {
           const ins = await supabase.from('sgo_eventos').insert(row)
+          // v2.91: si una tablet con la versión vieja ya abrió ese caso sola, la
+          // base no admite otro con la misma parada. Lo que cargó el encargado
+          // (causa, solución, tiempo) no se puede perder: entra con clave propia.
+          if (ins.error && row.retrabajo?.circuito === 'encargado' && /idx_sgo_nc_(parada|defecto_final)_unica/.test(ins.error.message)) {
+            const otra = await supabase.from('sgo_eventos').insert({ ...row, parada_id: `rt_${row.id}`, retrabajo: { ...row.retrabajo, origen: 'parada_calidad' } })
+            return otra.error ? fallo('insert evento_sgo', otra.error.message) : OK_EMPUJE
+          }
           if (ins.error) return fallo('insert evento_sgo', ins.error.message)
         }
         return OK_EMPUJE
@@ -1114,6 +1144,10 @@ async function empujar(op: SyncOp): Promise<EmpujeResultado> {
       case 'solicitud_logistica': {
         const { error } = await supabase.from('solicitudes_logistica').upsert(solicitudLogToRow(op.payload as SolicitudLogistica), { onConflict: 'id' })
         return error ? fallo('upsert solicitud_logistica', error.message) : OK_EMPUJE
+      }
+      case 'lotes_consumo': {
+        const { error } = await supabase.from('lotes_consumo').upsert(lotesConsumoToRow(op.payload as LotesConsumo), { onConflict: 'id' })
+        return error ? fallo('upsert lotes_consumo', error.message) : OK_EMPUJE
       }
       case 'preparacion_material': {
         const { error } = await supabase.from('preparaciones_material').upsert(preparacionToRow(op.payload as PreparacionMaterial), { onConflict: 'id' })
@@ -1592,6 +1626,12 @@ export async function guardarSolicitudLogistica(s: SolicitudLogistica): Promise<
 }
 
 // v2.58: preparación/entrega de materiales de una tarea (id = tarea.id).
+/** v2.93: lotes de un componente manual consumido por una tarea. */
+export async function guardarLotesConsumo(l: LotesConsumo): Promise<void> {
+  await db.lotesConsumo.put(l)
+  await encolar({ entidad: 'lotes_consumo', entidadId: l.id, tipo: 'upsert', payload: l })
+}
+
 export async function guardarPreparacionMaterial(p: PreparacionMaterial): Promise<void> {
   await db.preparacionesMaterial.put(p)
   await encolar({ entidad: 'preparacion_material', entidadId: p.id, tipo: 'upsert', payload: p })

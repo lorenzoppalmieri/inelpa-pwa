@@ -84,44 +84,54 @@ describe('procesar un recibo', () => {
     expect(sap.pedidos.some((p) => p.metodo === 'POST')).toBe(false)
   })
 
-  it('componente manual con lote desconocido: no lo emite (lo emite INELPA a mano en SAP), lo anota y hace el recibo', async () => {
-    const sap = sapFalso()
-    const r = await procesar(sap, { ...MOV, lotesComponentes: [] }, nada)
-    expect(r).toMatchObject({ resultado: 'ok', sapDocNum: 27 })
-    expect(r.emisiones).toEqual([{ itemCode: 'PARDIS0000130', aMano: true }])
-    expect(sap.pedidos.filter((p) => p.metodo === 'POST').map((p) => p.ruta)).toEqual(['/InventoryGenEntries'])
+  const conLoteSap = (code, si) => ({ status: 200, data: { ItemCode: code, ManageBatchNumbers: si ? 'tYES' : 'tNO', ManageSerialNumbers: 'tNO' } })
+  const OF774 = (emitido = 0) => ({ AbsoluteEntry: 1684, DocumentNumber: 774, ProductionOrderStatus: 'boposReleased', ProductionOrderLines: [
+    { LineNumber: 0, ItemNo: 'AISCAN0000014', BaseQuantity: 0.5, PlannedQuantity: 1, IssuedQuantity: 0, Warehouse: 'ALM03', ProductionOrderIssueType: 'im_Manual' },
+    { LineNumber: 1, ItemNo: 'PLACOB0000013', BaseQuantity: 11.5, PlannedQuantity: 23, IssuedQuantity: emitido, Warehouse: 'ALM03', ProductionOrderIssueType: 'im_Manual' },
+    { LineNumber: 2, ItemNo: 'ALACOB0000009', BaseQuantity: 10, PlannedQuantity: 20, IssuedQuantity: 0, Warehouse: 'ALM03', ProductionOrderIssueType: 'im_Backflush' },
+  ] })
+  const sap774 = (of) => sapFalso({ 'GET /ProductionOrders(': { status: 200, data: of },
+    "GET /Items('PLACOB0000013')": conLoteSap('PLACOB0000013', true), "GET /Items('AISCAN0000014')": conLoteSap('AISCAN0000014', false) })
+  const mov774 = { ...MOV, itemCode: 'BOBBAJ0000154', serie: undefined, lote: 'L-774', docEntry: 1684, docNum: '774', cantidad: 2, lotesComponentes: [], componentesConLote: [] }
+
+  it('v2.93: falta el lote de un componente manual -> no manda NADA y dice cuál', async () => {
+    const sap = sap774(OF774())
+    const r = await procesar(sap, mov774, nada)
+    expect(r).toMatchObject({ resultado: 'error', errorCodigo: 'FALTA_LOTE_COMP' })
+    expect(r.errorMensaje).toContain('PLACOB0000013')
+    expect(r.errorMensaje).not.toContain('AISCAN0000014')
+    expect(sap.pedidos.some((p) => p.metodo === 'POST')).toBe(false)
   })
 
-  it('OF 774: SAP dice que PLACOB0000013 lleva lote -> no lo emite y lo anota; emite el manual sin lote y hace el recibo', async () => {
-    const OF774 = { AbsoluteEntry: 1684, DocumentNumber: 774, ProductionOrderStatus: 'boposReleased', ProductionOrderLines: [
-      { LineNumber: 0, ItemNo: 'AISCAN0000014', BaseQuantity: 0.5, PlannedQuantity: 1, IssuedQuantity: 0, Warehouse: 'ALM03', ProductionOrderIssueType: 'im_Manual' },
-      { LineNumber: 1, ItemNo: 'PLACOB0000013', BaseQuantity: 3, PlannedQuantity: 6, IssuedQuantity: 0, Warehouse: 'ALM03', ProductionOrderIssueType: 'im_Manual' },
-      { LineNumber: 2, ItemNo: 'ALACOB0000009', BaseQuantity: 10, PlannedQuantity: 20, IssuedQuantity: 0, Warehouse: 'ALM03', ProductionOrderIssueType: 'im_Backflush' },
-    ] }
-    const sap = sapFalso({
-      'GET /ProductionOrders(': { status: 200, data: OF774 },
-      "GET /Items('PLACOB0000013')": { status: 200, data: { ItemCode: 'PLACOB0000013', ManageBatchNumbers: 'tYES', ManageSerialNumbers: 'tNO' } },
-      "GET /Items('AISCAN0000014')": { status: 200, data: { ItemCode: 'AISCAN0000014', ManageBatchNumbers: 'tNO', ManageSerialNumbers: 'tNO' } },
-    })
-    const r = await procesar(sap, { ...MOV, serie: undefined, lote: 'L-774', docEntry: 1684, docNum: '774', cantidad: 2, lotesComponentes: [], componentesConLote: [] }, nada)
+  it('v2.93: con los lotes cargados emite la cantidad real repartida en dos lotes, y después el recibo', async () => {
+    const sap = sap774(OF774())
+    const r = await procesar(sap, { ...mov774, lotesComponentes: [
+      { itemCode: 'PLACOB0000013', lote: 'R1', cantidad: 15 }, { itemCode: 'PLACOB0000013', lote: 'R2', cantidad: 8.5 },
+    ] }, nada)
     expect(r.resultado).toBe('ok')
     const posts = sap.pedidos.filter((p) => p.metodo === 'POST')
-    expect(posts.map((p) => p.ruta)).toEqual(['/InventoryGenExits', '/InventoryGenEntries'])
-    expect(posts[0].cuerpo.DocumentLines[0]).toMatchObject({ BaseType: 202, BaseEntry: 1684, BaseLine: 0, Quantity: 1 })
-    expect(r.emisiones.find((e) => e.itemCode === 'PLACOB0000013')).toEqual({ itemCode: 'PLACOB0000013', aMano: true })
-    expect(r.emisiones.some((e) => e.itemCode === 'ALACOB0000009')).toBe(false)   // automático: lo consume SAP con el recibo
+    expect(posts.map((p) => p.ruta)).toEqual(['/InventoryGenExits', '/InventoryGenExits', '/InventoryGenEntries'])
+    expect(posts[1].cuerpo.DocumentLines[0]).toMatchObject({ BaseLine: 1, Quantity: 23.5, WarehouseCode: 'ALM03',
+      BatchNumbers: [{ BatchNumber: 'R1', Quantity: 15 }, { BatchNumber: 'R2', Quantity: 8.5 }] })
+    expect(posts[0].cuerpo.DocumentLines[0].BatchNumbers).toBeUndefined()
   })
 
-  it('al reintentar, el componente anotado "a mano" no se vuelve a consultar ni emitir', async () => {
-    const sap = sapFalso()
-    const r = await procesar(sap, { ...MOV, lotesComponentes: [], emisiones: [{ itemCode: 'PARDIS0000130', aMano: true }] }, nada)
+  it('v2.93: si ya lo emitieron a mano en SAP, ni lo pide ni lo repite (aunque tenga lote cargado)', async () => {
+    const sap = sap774(OF774(23))
+    const r = await procesar(sap, { ...mov774, lotesComponentes: [{ itemCode: 'PLACOB0000013', lote: 'R1', cantidad: 23 }], emisiones: [{ itemCode: 'PLACOB0000013', aMano: true }] }, nada)
     expect(r.resultado).toBe('ok')
-    expect(sap.pedidos.some((p) => p.ruta.startsWith("/Items('PARDIS0000130')"))).toBe(false)
+    expect(r.emisiones.map((e) => e.itemCode)).toEqual(['AISCAN0000014'])
+  })
+
+  it('v2.93: transformador: el lote de la parte activa cargado por el operario gana al de la ficha', async () => {
+    const sap = sapFalso()
+    await procesar(sap, { ...MOV, lotesComponentes: [{ itemCode: 'PARDIS0000130', lote: 'FICHA' }, { itemCode: 'PARDIS0000130', lote: 'OPER', cantidad: 1 }] }, nada)
+    expect(sap.pedidos.find((p) => p.ruta === '/InventoryGenExits').cuerpo.DocumentLines[0].BatchNumbers).toEqual([{ BatchNumber: 'OPER', Quantity: 1 }])
   })
 
   it('17/12: si el producto NO lleva lote en SAP, el recibo va sin BatchNumbers aunque la tarea tenga lote', async () => {
     const sap = sapFalso({ "GET /Items('BOBBAJ0000154')": { status: 200, data: { ItemCode: 'BOBBAJ0000154', ManageBatchNumbers: 'tNO', ManageSerialNumbers: 'tNO' } } })
-    const r = await procesar(sap, { ...MOV, itemCode: 'BOBBAJ0000154', serie: undefined, lote: 'sdfsfsd', emisiones: [{ itemCode: 'PARDIS0000130', aMano: true }] }, nada)
+    const r = await procesar(sap, { ...MOV, itemCode: 'BOBBAJ0000154', serie: undefined, lote: 'sdfsfsd' }, nada)
     expect(r.resultado).toBe('ok')
     const linea = sap.pedidos.find((p) => p.ruta === '/InventoryGenEntries').cuerpo.DocumentLines[0]
     expect(linea.BatchNumbers).toBeUndefined()
@@ -130,7 +140,7 @@ describe('procesar un recibo', () => {
 
   it('17/12: si el producto lleva lote en SAP, va con su lote; sin lote, error claro y no se manda el recibo', async () => {
     const conLote = { "GET /Items('BOBBAJ0000154')": { status: 200, data: { ItemCode: 'BOBBAJ0000154', ManageBatchNumbers: 'tYES', ManageSerialNumbers: 'tNO' } } }
-    const base = { ...MOV, itemCode: 'BOBBAJ0000154', serie: undefined, emisiones: [{ itemCode: 'PARDIS0000130', aMano: true }] }
+    const base = { ...MOV, itemCode: 'BOBBAJ0000154', serie: undefined }
     const s1 = sapFalso(conLote)
     await procesar(s1, { ...base, lote: 'L1' }, nada)
     expect(s1.pedidos.find((p) => p.ruta === '/InventoryGenEntries').cuerpo.DocumentLines[0].BatchNumbers).toEqual([{ BatchNumber: 'L1', Quantity: 1 }])
@@ -195,6 +205,7 @@ describe('sesión del Service Layer', () => {
     const sl = new SlFalso([login, vencida, login, { status: 201, data: { DocNum: 27 } }])
     const r = await sl.pedir('POST', '/InventoryGenEntries', {})
     expect(r.status).toBe(201)
+    expect(sl.tomarTraza().map((t) => t.status)).toEqual([201])   // el 401 de renovación no se muestra
     expect(sl.llamadas).toEqual(['POST /Login', 'POST /InventoryGenEntries', 'POST /Login', 'POST /InventoryGenEntries'])
   })
 
@@ -203,5 +214,51 @@ describe('sesión del Service Layer', () => {
     const r = await sl.pedir('GET', '/ProductionOrders')
     expect(r.status).toBe(401)
     expect(sl.llamadas).toEqual(['POST /Login'])
+  })
+})
+
+describe('22/12: recibo sin stock (OF 877 real)', () => {
+  const L = (n, item, tipo, base) => ({ LineNumber: n, VisualOrder: n, ItemNo: item, BaseQuantity: base, PlannedQuantity: base, IssuedQuantity: base, Warehouse: 'ALM03', ProductionOrderIssueType: tipo })
+  const OF877 = { ProductionOrderStatus: 'boposReleased', ProductionOrderLines: [
+    L(0, 'BOBBAJ0000263', 'im_Manual', 1), L(1, 'AISCAN0000008', 'im_Backflush', 3.24), L(2, 'AISCAR0000038', 'im_Backflush', 0.88),
+    L(3, 'ALAALU0000014', 'im_Manual', 23.5), L(4, 'AISESC0000003', 'im_Backflush', 5.21), L(5, 'AISECP0000038', 'im_Backflush', 14.62),
+    L(6, 'AISSAL0000001', 'im_Backflush', 17.04),
+  ] }
+  const rechazo = { status: 400, data: { error: { code: '-5002', message: "Make sure that the consumed quantity of the component item would not cause the item's inventory to fall below zero  [IGE1.WhsCode][line: 4] , 'Production Order no: 877 Line: 6'  [Message 3559-7]" } } }
+  const mov = { ...MOV, itemCode: 'BOBALT0000263', docNum: '877', lote: 'L', serie: undefined }
+
+  it('sin dato de stock: nombra la línea de la OF (6), no la del recibo (4)', async () => {
+    const r = await procesar(sapFalso({ 'GET /ProductionOrders(': { status: 200, data: OF877 }, 'POST /InventoryGenEntries': rechazo }), mov, nada)
+    expect(r.errorMensaje).toContain('AISECP0000038')
+    expect(r.errorMensaje).not.toContain('ALAALU0000014')
+  })
+  it('con stock consultado: lista todos los que faltan y solo esos', async () => {
+    const st = (n) => ({ status: 200, data: { ItemWarehouseInfoCollection: [{ WarehouseCode: 'ALM01', InStock: 999 }, { WarehouseCode: 'ALM03', InStock: n }] } })
+    const r = await procesar(sapFalso({
+      'GET /ProductionOrders(': { status: 200, data: OF877 }, 'POST /InventoryGenEntries': rechazo,
+      "GET /Items('AISCAN0000008')": st(100), "GET /Items('AISCAR0000038')": st(0.88), "GET /Items('AISESC0000003')": st(50),
+      "GET /Items('AISECP0000038')": st(2), "GET /Items('AISSAL0000001')": st(0),
+    }), mov, nada)
+    expect(r.errorMensaje).toBe('Falta stock en ALM03 de consumo automático: AISECP0000038: necesita 14,62, hay 2; AISSAL0000001: necesita 17,04, hay 0. Cargar stock en SAP y Reintentar.')
+  })
+})
+
+describe('28/12: SAP ya tiene un documento con fecha posterior (OF 1054 real)', () => {
+  const rechazo = { status: 400, data: { error: { code: '-10', message: '10000431 - There is a document of this type with a later posting date [OINV.DocDate]' } } }
+  const base = { ...MOV, emisiones: [{ itemCode: 'PARDIS0000130', docNum: 1 }] }
+  it('vuelve a mandar el mismo recibo con la fecha de hoy', async () => {
+    const sap = sapFalso({ 'POST /InventoryGenEntries': (c) => c.DocDate === '2026-12-07' ? rechazo : { status: 201, data: { DocEntry: 5, DocNum: 50 } } })
+    const r = await procesar(sap, base, nada)
+    expect(r).toMatchObject({ resultado: 'ok', sapDocNum: 50 })
+    const p = sap.pedidos.filter((x) => x.metodo === 'POST').map((x) => x.cuerpo)
+    expect(p).toHaveLength(2)
+    expect(p[1]).toEqual({ ...p[0], DocDate: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) })
+  })
+  it('si tampoco acepta la de hoy, no insiste ni habla de stock', async () => {
+    const sap = sapFalso({ 'POST /InventoryGenEntries': rechazo })
+    const r = await procesar(sap, base, nada)
+    expect(sap.pedidos.filter((x) => x.metodo === 'POST')).toHaveLength(2)
+    expect(r.errorMensaje).toMatch(/fecha/)
+    expect(r.errorMensaje).not.toMatch(/stock/i)
   })
 })

@@ -8,6 +8,7 @@ import type { EstadoTarea, Tarea, CausaParada } from '../../types'
 import { sectorById, TIPO_ESTACION_LABEL, maquinaSirveSector, esSectorBobinado, causaLabel, areaDemora, compararFifo } from '../../types'
 import { guardarTarea } from '../../sync/syncEngine'
 import TareaCard from './TareaCard'
+import LimiteError from '../ui/LimiteError'
 import { useTarjetasBobina } from '../../calidad/TarjetaBobina'
 import { pideTarjeta, tarjetasDeTarea } from '../../calidad/bobinas'
 import { cantidadTarea } from '../../lib/saldoOF'
@@ -363,7 +364,11 @@ export default function OperarioView() {
 
       {vis.length === 0
         ? <div className="empty">No hay tareas en esta vista.</div>
-        : vis.map((t) => <TareaCard key={t.id} tarea={t} onIniciar={() => setFiltro('activas')} />)}
+        : vis.map((t) => (
+          <LimiteError key={t.id} compacto nombre={`la tarea ${t.nroTransformador ? `N° ${t.nroTransformador}` : t.modelo}`}>
+            <TareaCard tarea={t} onIniciar={() => setFiltro('activas')} />
+          </LimiteError>
+        ))}
 
       {/* v2.63: diagnóstico plegado, para cuando "no aparece una tarea". */}
       {usuario && <DiagnosticoOperario usuario={usuario} maquinaId={maquinaId} nombreMaquina={nombreMaquina} />}

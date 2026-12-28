@@ -5,6 +5,7 @@ import ActivosLista from './ActivosLista'
 import FichaEquipo from './FichaEquipo'
 import TableroOT from './TableroOT'
 import PanelKPIs from './PanelKPIs'
+import LimiteError from '../components/ui/LimiteError'
 
 // ============================================================
 // VISTA DEL MODULO DE MANTENIMIENTO (v1.62/v1.63/v1.65)
@@ -53,11 +54,13 @@ export default function MantenimientoView() {
           >{s.label}</button>
         ))}
       </div>
+      <LimiteError key={solapa} nombre="esta solapa">
       {solapa === 'scada' && <MapaScadaEditor onVerFicha={verFicha} />}
       {solapa === 'mapa' && <MapaEditor onVerFicha={verFicha} />}
       {solapa === 'tablero' && <TableroOT onVerFicha={verFicha} />}
       {solapa === 'activos' && <ActivosLista onVerFicha={verFicha} />}
       {solapa === 'kpis' && <PanelKPIs onVerFicha={verFicha} />}
+      </LimiteError>
     </div>
   )
 }

@@ -73,8 +73,10 @@ export default function LogisticaReportes() {
     const r = rangoReporte(periodo)
     const tp = tareas.filter((t) => enRango(t.finalizada ?? t.iniciada ?? t.creada, r.desde, r.hasta))
     const finalizadas = tp.filter((t) => t.estado === 'finalizada')
-    const abiertas = tp.filter((t) => t.estado !== 'finalizada')
-    const pendientesSinTomar = tp.filter((t) => t.estado === 'pendiente')
+    // v2.88: lo que está abierto HOY se muestra siempre, sin importar el período:
+    // un pedido viejo sin tomar desaparecía al cambiar el mes.
+    const abiertas = tareas.filter((t) => t.estado !== 'finalizada')
+    const pendientesSinTomar = tareas.filter((t) => t.estado === 'pendiente')
 
     const promGeneral = media(finalizadas.map((t) => resolucion(t, ahoraISO)))
 
@@ -215,7 +217,7 @@ export default function LogisticaReportes() {
       </div>
 
       {/* 5) Tiempo de espera (sin tomar) */}
-      <div className="section-title">Tareas en espera (sin tomar) — cuánto llevan bloqueando el flujo</div>
+      <div className="section-title">Tareas en espera (sin tomar) — cuánto llevan bloqueando el flujo (todas, sin importar el período)</div>
       <div className="card">
         {rep.espera.length === 0 ? <div className="empty">No hay tareas pendientes sin tomar. 👌</div>
           : rep.espera.slice(0, 10).map(({ t, min }) => (
@@ -245,7 +247,7 @@ export default function LogisticaReportes() {
       </div>
 
       {/* 3) Carga abierta por operario */}
-      <div className="section-title">Carga actual por operario (tareas abiertas)</div>
+      <div className="section-title">Carga actual por operario (todas las abiertas)</div>
       <div className="card">
         {rep.cargaArr.map(({ n, v }) => <Barra key={n} label={n} valor={`${v}`} ratio={v / maxCargaV}
           color={rep.totalAbiertas && v / rep.totalAbiertas >= 0.6 ? 'var(--rojo)' : 'var(--naranja)'} />)}

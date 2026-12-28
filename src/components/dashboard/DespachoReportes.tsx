@@ -96,7 +96,9 @@ export default function DespachoReportes({ despachos }: { despachos: DespachoTra
     // OJO: esto es ANTIGÜEDAD, no tiempo de trabajo -> va en días CALENDARIO a
     // propósito (un trafo parado en depósito envejece también de noche y el finde).
     // No cambiar a horas hábiles.
-    const listos = dp.filter((d) => d.estado === 'embalado' && d.embalajeFin)
+    // v2.88: TODOS los pendientes, sin importar el período elegido. Filtrados por
+    // mes, los más viejos —los que hay que mirar— desaparecían de la alerta.
+    const listos = despachos.filter((d) => d.estado === 'embalado' && d.embalajeFin)
       .map((d) => ({ d, min: minutosEntre(d.embalajeFin, ahoraISO) }))
       .sort((a, b) => b.min - a.min)
 
@@ -191,10 +193,10 @@ export default function DespachoReportes({ despachos }: { despachos: DespachoTra
       </div>
 
       {/* Equipos listos hace más de X días */}
-      <div className="section-title">Equipos listos hace más de {DIAS_ALERTA} días (embalados sin despachar)</div>
+      <div className="section-title">Equipos listos hace más de {DIAS_ALERTA} días (embalados sin despachar · todos, sin importar el período)</div>
       <div className="card">
         {rep.listos.length === 0 ? <div className="empty">Nada embalado esperando despacho. 👌</div>
-          : rep.listos.map(({ d, min }) => {
+          : rep.listos.slice(0, 20).map(({ d, min }) => {
             const dias = Math.floor(min / 1440)
             return (
               <Barra key={d.id} label={`Serie ${d.nroSerie || d.ot}`} sub={`${d.cliente} · embalado ${d.embalajeFin ? fechaCorta(d.embalajeFin) : '—'}`}
@@ -202,6 +204,7 @@ export default function DespachoReportes({ despachos }: { despachos: DespachoTra
                 color={min > DIAS_ALERTA * 1440 ? 'var(--rojo)' : min > 1440 ? 'var(--naranja)' : 'var(--azul-claro)'} />
             )
           })}
+        {rep.listos.length > 20 && <div className="meta" style={{ marginTop: 6 }}>Se muestran los 20 más viejos de {rep.listos.length}.</div>}
       </div>
 
       {/* Semáforo por estado */}

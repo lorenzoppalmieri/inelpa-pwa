@@ -50,7 +50,8 @@ export function armarEmision(mov, e) {
     Quantity: red6(e.cantidad),
   }
   if (e.almacen) linea.WarehouseCode = e.almacen
-  if (e.lote) linea.BatchNumbers = [{ BatchNumber: e.lote, Quantity: red6(e.cantidad) }]
+  const lotes = e.lotes?.length ? e.lotes : e.lote ? [{ lote: e.lote, cantidad: e.cantidad }] : []
+  if (lotes.length) linea.BatchNumbers = lotes.map((l) => ({ BatchNumber: l.lote, Quantity: red6(l.cantidad) }))
   return { DocDate: mov.fechaDoc, Comments: comentarioEmision(mov, e.itemCode), DocumentLines: [linea] }
 }
 
@@ -73,7 +74,10 @@ export function planEmisiones(mov, of) {
   const lineas = Array.isArray(of?.ProductionOrderLines) ? of.ProductionOrderLines : []
   const yaHechas = new Set((mov.emisiones ?? []).map((e) => e.itemCode))
   const conLote = new Set(mov.componentesConLote ?? [])
-  const lotes = new Map((mov.lotesComponentes ?? []).map((l) => [l.itemCode, l.lote]))
+  // v2.93: lotes cargados en la PWA, con la cantidad REAL usada de cada uno. Los
+  // que no traen cantidad (parte activa, ficha de laboratorio) valen si no hay otro.
+  const lotes = new Map()
+  for (const l of mov.lotesComponentes ?? []) lotes.set(l.itemCode, [...(lotes.get(l.itemCode) ?? []), l])
   const emisiones = []
   const faltanLote = []
   for (const l of lineas) {
@@ -85,7 +89,14 @@ export function planEmisiones(mov, of) {
     const porUnidad = Number(l.BaseQuantity ?? 0)
     const cantidad = red6(porUnidad > 0 ? Math.min(pendiente, porUnidad * Number(mov.cantidad)) : pendiente)
     if (!(cantidad > 0)) continue
-    const lote = lotes.get(l.ItemNo)
+    const cargados = lotes.get(l.ItemNo) ?? []
+    const conCantidad = cargados.filter((x) => Number(x.cantidad) > 0).map((x) => ({ lote: x.lote, cantidad: Number(x.cantidad) }))
+    if (conCantidad.length) {
+      emisiones.push({ itemCode: l.ItemNo, nombre: l.ItemName ?? undefined, baseLine: l.LineNumber, almacen: l.Warehouse,
+        cantidad: red6(conCantidad.reduce((s, x) => s + x.cantidad, 0)), lotes: conCantidad, lote: conCantidad.map((x) => x.lote).join(', ') })
+      continue
+    }
+    const lote = cargados[0]?.lote
     if (conLote.has(l.ItemNo) && !lote) { faltanLote.push(l.ItemNo); continue }
     emisiones.push({ itemCode: l.ItemNo, nombre: l.ItemName ?? undefined, baseLine: l.LineNumber, cantidad, almacen: l.Warehouse, lote: lote ?? undefined })
   }
@@ -174,6 +185,30 @@ export function lineaDeOf(of, n) {
     ?? lineas[n - 1] ?? null
 }
 
+/** SAP no deja contabilizar con una fecha anterior al último documento de la serie (10000431). */
+export function esFechaAnterior(r) {
+  return /10000431|later posting date/i.test(String(errorSap(r?.data).mensaje ?? ''))
+}
+
+/** Fecha de hoy en Argentina, AAAA-MM-DD. */
+export const hoyArgentina = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+
+/** Componentes automáticos de la OF y cuánto consume este recibo, por artículo y almacén. */
+export function consumoAutomatico(mov, of) {
+  const m = new Map()
+  for (const l of Array.isArray(of?.ProductionOrderLines) ? of.ProductionOrderLines : []) {
+    if (!/backflush/i.test(String(l.ProductionOrderIssueType ?? ''))) continue
+    if (l.ItemType && !/item/i.test(String(l.ItemType))) continue
+    const necesita = red6(Number(l.BaseQuantity ?? 0) * Number(mov.cantidad ?? 1))
+    if (!(necesita > 0)) continue
+    const k = `${l.ItemNo}|${l.Warehouse}`
+    const x = m.get(k) ?? { itemCode: l.ItemNo, nombre: l.ItemName, almacen: l.Warehouse, necesita: 0 }
+    x.necesita = red6(x.necesita + necesita)
+    m.set(k, x)
+  }
+  return [...m.values()]
+}
+
 /**
  * Mensaje para la planificadora a partir de una respuesta fallida de SAP.
  * @param r   { status, data }
@@ -196,8 +231,15 @@ export function mensajeClaro(r, ctx = {}) {
   }
 
   // Recibo: SAP consume los componentes AUTOMÁTICOS y a uno le falta stock.
-  if (codigo === '-5002' || /fall below zero/i.test(txt)) {
-    const m = /Line:\s*(\d+)/i.exec(txt)
+  if (codigo === '-5002' || /fall below zero/i.test(txt) || (ctx.etapa === 'recibo' && ctx.faltantes?.length)) {
+    // Faltantes comprobados contra el stock de SAP: se listan todos juntos.
+    if (ctx.faltantes?.length) {
+      const lista = ctx.faltantes.map((f) => `${conNombre(f.itemCode, f.nombre)}: necesita ${fmt(f.necesita)}, hay ${fmt(f.hay)}`).join('; ')
+      return `Falta stock en ${ctx.faltantes[0].almacen} de consumo automático: ${lista}. Cargar stock en SAP y Reintentar.`
+    }
+    // OJO: el texto trae DOS números: "[IGE1.WhsCode][line: 4]" (renglón del
+    // recibo) y "Production Order no: 877 Line: 6" (línea de la OF). Vale el segundo.
+    const m = /Production Order no:\s*\d+\s+Line:\s*(\d+)/i.exec(txt)
     const l = m ? lineaDeOf(ctx.of, Number(m[1])) : null
     if (l) {
       const necesita = Number(l.BaseQuantity) > 0 ? Number(l.BaseQuantity) * Number(mov.cantidad ?? 1) : null
@@ -207,8 +249,10 @@ export function mensajeClaro(r, ctx = {}) {
     return 'Falta stock de un componente de consumo automático. Cargar stock en SAP y Reintentar.'
   }
 
-  // Emisión manual sin stock.
-  if (codigo === '-10' || /negative inventory/i.test(txt)) {
+  if (esFechaAnterior(r)) return 'SAP no aceptó la fecha: ya hay un documento con fecha posterior. Reintentar.'
+
+  // Emisión manual sin stock. (El código -10 solo no alcanza: SAP lo usa para varios errores.)
+  if (/negative inventory/i.test(txt)) {
     const e = ctx.emision
     if (e) return `Falta stock de ${conNombre(e.itemCode, e.nombre)} en ${e.almacen ?? 'el almacén'} (la emisión necesita ${fmt(e.cantidad)}). Cargar stock en SAP y Reintentar.`
     return 'Falta stock de un componente. Cargar stock en SAP y Reintentar.'

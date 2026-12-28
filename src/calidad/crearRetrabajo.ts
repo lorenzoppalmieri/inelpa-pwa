@@ -1,21 +1,28 @@
-import type { SectorId, Tarea } from '../types'
+import type { Tarea } from '../types'
 import { db } from '../db/dexie'
 import { guardarControlCalidad, guardarTarea } from '../sync/syncEngine'
-import { noConformidadDesdeRetrabajoEncargado } from '../sgo/integraciones'
 import { armarTareaRetrabajo, type AsignacionRetrabajo } from './retrabajo'
-import { decideElEncargado, idControlTarea, type ControlCalidad } from './controles'
+import { armarParte, nuevoItemEncargado, type ItemRetrabajo } from './circuitoRetrabajo'
+import type { ControlCalidad } from './controles'
+
+/** ¿Sale de los puntos en No de una planilla? Eso lo resuelve el encargado, sin SGO. */
+export const esPorNoDePlanilla = (c?: Pick<ControlCalidad, 'itemsNo'>): boolean => !!c && c.itemsNo > 0
 
 /**
- * v2.82 — Crea el retrabajo (tarea de reparación + SGO + marca en la planilla).
- * Todo offline-first: va a la cola de sincronización como cualquier cambio.
+ * El encargado manda una pieza a corregir: crea la tarea de reparación para
+ * quien la fabricó (offline-first, como cualquier cambio).
+ *
+ * v2.91 — A SGO ya no va nada desde acá:
+ *  - si es por un No de la planilla del operario, lo verifica el encargado y
+ *    termina ahí;
+ *  - si lo detectó el encargado, queda en Calidad › Retrabajos. Cuando la tarea
+ *    de corrección se finaliza, el encargado carga la causa y lo manda completo.
  */
 export async function crearRetrabajo(p: {
   origen: Tarea
   motivo: string
   asignacion: AsignacionRetrabajo
   usuario: string
-  /** Sector del encargado que lo detectó (para SGO: "detectado en"). */
-  sectorDeteccion?: SectorId
   control?: ControlCalidad
 }): Promise<Tarea> {
   const motivo = p.motivo.trim()
@@ -30,14 +37,16 @@ export async function crearRetrabajo(p: {
       actualizado: ahora,
     })
   }
-  // Si el defecto se abrió solo en SGO al finalizar (planillas anteriores a la
-  // v2.85, o sectores sin planilla), el expediente ya existe. El encargado no puede LEER los eventos de SGO (RLS:
-  // solo SGO y planificación), así que no podría ver que ya existe: se evita
-  // el duplicado acá.
-  const planilla = p.control ?? await db.controlesCalidad.get(idControlTarea(p.origen.id))
-  const yaAbierto = p.origen.calidadOk === false && !decideElEncargado(planilla)
-  if (!yaAbierto) {
-    void noConformidadDesdeRetrabajoEncargado(p.origen, motivo, p.usuario, p.sectorDeteccion)
+  if (!esPorNoDePlanilla(p.control)) {
+    const item: ItemRetrabajo = {
+      ...nuevoItemEncargado({
+        sectorId: p.origen.sectorId, tarea: p.origen, maquinaId: p.origen.maquinaId, operarioId: p.origen.operarioId, comentario: motivo,
+      }),
+      origen: 'tarea',
+    }
+    const maquina = (await db.maquinas.get(p.origen.maquinaId))?.nombre
+    const parte = armarParte(item, item.carga, { operario: fabrico, maquina }, p.usuario, { estado: 'abierto' })
+    await guardarControlCalidad({ ...parte, datos: { ...parte.datos, tarea_rep: tarea.id } })
   }
   return tarea
 }

@@ -21,6 +21,9 @@ export interface DepsMovimientos {
   tokenEsperado: string | undefined
   tomar: (limite: number, worker: string | null) => Promise<unknown>
   resultado: (p: Record<string, unknown>) => Promise<unknown>
+  /** v2.93: OF que el worker tiene que leer de SAP (componentes manuales con lote). */
+  ofsALeer?: (limite: number) => Promise<unknown>
+  guardarComponentes?: (docEntry: number, lineas: Array<Record<string, unknown>>) => Promise<unknown>
   log?: (linea: string) => void
 }
 
@@ -113,6 +116,23 @@ export function crearHandlerMovimientos(deps: DepsMovimientos) {
           traza: limpiarTraza(body.traza),
         })
         return json(200, r ?? { ok: true })
+      }
+      if (body.accion === 'ofs_a_leer' && deps.ofsALeer) {
+        return json(200, { ok: true, ofs: (await deps.ofsALeer(10)) ?? [] })
+      }
+      if (body.accion === 'of_componentes' && deps.guardarComponentes) {
+        const doc = Number(body.docEntry)
+        if (!Number.isInteger(doc) || doc <= 0 || !Array.isArray(body.lineas) || body.lineas.length > 500) {
+          return json(400, { ok: false, error: 'Se espera docEntry (entero) y lineas (lista).' })
+        }
+        const lineas = body.lineas.flatMap((l: unknown) => {
+          const r = (l && typeof l === 'object' ? l : {}) as Record<string, unknown>
+          const porUnidad = Number(r.porUnidad)
+          if (typeof r.itemCode !== 'string' || !r.itemCode || !(porUnidad > 0)) return []
+          const txt = (x: unknown, n: number) => (typeof x === 'string' && x ? x.slice(0, n) : null)
+          return [{ linea: Number(r.linea) || 0, itemCode: r.itemCode.slice(0, 50), nombre: txt(r.nombre, 200), porUnidad, uom: txt(r.uom, 30), almacen: txt(r.almacen, 20) }]
+        })
+        return json(200, (await deps.guardarComponentes(doc, lineas)) ?? { ok: true })
       }
       return json(400, { ok: false, error: '"accion" tiene que ser "tomar" o "resultado".' })
     } catch (e) {

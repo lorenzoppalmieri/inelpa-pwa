@@ -7,7 +7,7 @@
 //   - al ESCRIBIR: se separa la tarea (sin paradas) y cada parada por su lado.
 // ============================================================
 import type {
-  LineaReceta, PreparacionMaterial, EstadoPreparacion, ArticuloSap,
+  LineaReceta, PreparacionMaterial, EstadoPreparacion, ArticuloSap, ComponenteConLote, LotesConsumo, LoteUsado, OfComponentes,
   Tarea, Parada, OrdenProduccion, Semielaborado, Maquina, Usuario,
   SectorId, Rol, EstadoTarea, MaterialBobina, LineaProduccion,
   EstadoSemielaborado, TipoEstacion, GrupoNomina, DatosBobinado, TipoTarea,
@@ -104,6 +104,7 @@ export interface TareaRow {
   nro_transformador: string | null
   semana: string
   semana_objetivo: string | null   // v2.23: foto congelada al crear
+  inicio_planificado_original?: string | null // v2.88: la escribe SOLO la base; no va en tareaToRow
   prioridad: number
   estado: string
   tiempo_estandar_min: number
@@ -205,6 +206,28 @@ export interface ArticuloSapRow {
 }
 export function articuloSapFromRow(r: ArticuloSapRow): ArticuloSap {
   return { id: r.id, nombre: r.item_name, tipo: u(r.item_type), uom: u(r.uom), manejaLote: !!r.maneja_lote }
+}
+
+// v2.93: docs/supabase_sap_lotes_componentes_v2.93.sql
+export interface OfComponentesRow { id: string; lineas: Array<{ itemCode: string; nombre?: string | null; porUnidad: number | string; uom?: string | null; semi?: boolean }> | null }
+export function ofComponentesFromRow(r: OfComponentesRow): OfComponentes {
+  return {
+    id: r.id,
+    lineas: (r.lineas ?? []).map((l): ComponenteConLote => ({
+      itemCode: l.itemCode, nombre: l.nombre ?? undefined, porUnidad: Number(l.porUnidad), uom: l.uom ?? undefined, semi: !!l.semi,
+    })),
+  }
+}
+export interface LotesConsumoRow { id: string; tarea_id: string; item_code: string; lotes: LoteUsado[] | null; cargado_por: string | null; actualizado_en: string }
+export function lotesConsumoFromRow(r: LotesConsumoRow): LotesConsumo {
+  return {
+    id: r.id, tareaId: r.tarea_id, itemCode: r.item_code,
+    lotes: (r.lotes ?? []).map((l) => ({ lote: String(l.lote), cantidad: Number(l.cantidad) })),
+    cargadoPor: r.cargado_por ?? undefined, actualizado: r.actualizado_en,
+  }
+}
+export function lotesConsumoToRow(l: LotesConsumo): LotesConsumoRow {
+  return { id: l.id, tarea_id: l.tareaId, item_code: l.itemCode, lotes: l.lotes, cargado_por: l.cargadoPor ?? null, actualizado_en: l.actualizado }
 }
 
 // v2.58: preparaciones_material (docs/supabase_preparaciones_material_v2.58.sql).
@@ -665,6 +688,7 @@ export function tareaFromRow(r: TareaRow, paradas: Parada[] = []): Tarea {
     minutosRecuperacion: r.minutos_recuperacion ?? undefined,
     duracionEfectivaMin: u(r.duracion_efectiva_min),
     inicioPlanificado: u(r.inicio_planificado),
+    inicioPlanificadoOriginal: u(r.inicio_planificado_original),
     creada: u(r.creada_en),
     inicioReal: u(r.inicio_real),
     finReal: u(r.fin_real),
@@ -1044,12 +1068,18 @@ export interface FeriadoRow {
   fecha: string
   descripcion: string | null
   actualizado_en: string | null
+  // v2.89: opcionales, por si la base todavía no tiene las columnas.
+  es_jornada_reducida?: boolean | null
+  hora_desde?: string | null
+  hora_hasta?: string | null
 }
 export function feriadoFromRow(r: FeriadoRow): Feriado {
   return {
     id: r.id,
     fecha: r.fecha,
     descripcion: u(r.descripcion),
+    // Postgres devuelve 'HH:MM:SS'.
+    ...(r.es_jornada_reducida ? { esJornadaReducida: true, horaDesde: r.hora_desde?.slice(0, 5), horaHasta: r.hora_hasta?.slice(0, 5) } : {}),
     actualizado: r.actualizado_en ?? new Date().toISOString(),
   }
 }
@@ -1059,6 +1089,12 @@ export function feriadoToRow(f: Feriado): FeriadoRow {
     fecha: f.fecha,
     descripcion: f.descripcion ?? null,
     actualizado_en: f.actualizado,
+    // Solo si es (o deja de ser) jornada especial: el feriado de siempre viaja igual que antes.
+    ...(f.esJornadaReducida === undefined ? {} : {
+      es_jornada_reducida: f.esJornadaReducida,
+      hora_desde: f.esJornadaReducida ? f.horaDesde ?? null : null,
+      hora_hasta: f.esJornadaReducida ? f.horaHasta ?? null : null,
+    }),
   }
 }
 
