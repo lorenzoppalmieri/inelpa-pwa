@@ -230,8 +230,16 @@ export function mensajeClaro(r, ctx = {}) {
     return `La ${of} no existe en SAP. Descartar.`
   }
 
+  // El lote cargado no existe en SAP. (28/12, OF 1122: SAP usa el mismo código
+  // -5002 que para la falta de stock, así que manda el texto.)
+  const lm = /Batch\/serial number (.+?) selected.*does not exist/i.exec(txt)
+  if (lm) {
+    const art = ctx.emision ? conNombre(ctx.emision.itemCode, ctx.emision.nombre) : mov.itemCode ?? 'ese artículo'
+    return `El lote "${lm[1]}" de ${art} no existe en SAP. Corregir el número de lote${ctx.etapa === 'emision' ? ' en Logística: se manda solo al guardarlo' : ' y Reintentar'}.`
+  }
+
   // Recibo: SAP consume los componentes AUTOMÁTICOS y a uno le falta stock.
-  if (codigo === '-5002' || /fall below zero/i.test(txt) || (ctx.etapa === 'recibo' && ctx.faltantes?.length)) {
+  if ((codigo === '-5002' && ctx.etapa !== 'emision') || /fall below zero/i.test(txt) || (ctx.etapa === 'recibo' && ctx.faltantes?.length)) {
     // Faltantes comprobados contra el stock de SAP: se listan todos juntos.
     if (ctx.faltantes?.length) {
       const lista = ctx.faltantes.map((f) => `${conNombre(f.itemCode, f.nombre)}: necesita ${fmt(f.necesita)}, hay ${fmt(f.hay)}`).join('; ')

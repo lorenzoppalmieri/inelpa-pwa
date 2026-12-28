@@ -30,7 +30,7 @@ const DIR = path.dirname(fileURLToPath(import.meta.url))
 const ARGS = new Set(process.argv.slice(2))
 // Versión del código del worker: sale en la primera línea del log para saber
 // qué código está corriendo (un worker abierto desde antes sigue con el viejo).
-const VERSION_WORKER = '2.96 (28/12: completa las descripciones que faltan)'
+const VERSION_WORKER = '2.98 (28/12: avisa si el lote no existe en SAP)'
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ---------------- configuración y log ----------------

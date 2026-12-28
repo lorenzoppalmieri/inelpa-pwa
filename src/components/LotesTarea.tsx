@@ -50,6 +50,9 @@ export default function LotesTarea({ tarea }: { tarea: Tarea }) {
   )
 }
 
+interface LoteProducido { lote: string; disponible: number; nro_of: string | null; en_sap: boolean }
+const OTRO = '\u0000otro'
+
 const aFilas = (c?: LotesConsumo): FilaLote[] =>
   c?.lotes.length ? c.lotes.map((l) => ({ lote: l.lote, cantidad: String(l.cantidad).replace('.', ',') })) : [{ lote: '', cantidad: '' }]
 
@@ -64,6 +67,20 @@ function Componente({ tarea, p, cargado }: { tarea: Tarea; p: ComponentePedido; 
 
   // Si lo cargó otro equipo mientras tanto, se ve; lo que se está tipeando no se pisa.
   useEffect(() => { if (!tocado) setFilas(aFilas(cargado)) }, [cargado, tocado])
+
+  // v2.99: el lote de un semielaborado lo puso Producción al terminarlo: se elige de
+  // la lista. Se escribe solo si no está (stock anterior a la PWA) o sin conexión.
+  const [hechos, setHechos] = useState<LoteProducido[]>([])
+  const [aMano, setAMano] = useState(false)
+  useEffect(() => {
+    if (!p.semi || !supabase) return
+    let vivo = true
+    void supabase.rpc('lotes_producidos', { p_item: p.itemCode, p_tarea: tarea.id }).then(({ data }) => {
+      if (vivo && Array.isArray(data)) setHechos((data as LoteProducido[]).map((x) => ({ ...x, disponible: Number(x.disponible) })))
+    })
+    return () => { vivo = false }
+  }, [p.semi, p.itemCode, tarea.id, cargado?.actualizado])
+  const elegir = p.semi && !aMano && hechos.length > 0
 
   // Sugerencias en línea: sin conexión se tipea a mano, igual que siempre.
   async function sugerir() {
@@ -110,8 +127,18 @@ function Componente({ tarea, p, cargado }: { tarea: Tarea; p: ComponentePedido; 
       </div>
       {filas.map((f, n) => (
         <div key={n} style={{ display: 'flex', gap: 8, marginTop: 6, alignItems: 'center' }}>
-          <input className="input" style={{ flex: 2, minWidth: 0 }} aria-label={`Lote de ${p.nombre ?? p.itemCode}`} placeholder="N° de lote" value={f.lote} maxLength={MAX_LOTE}
-            list={lista} autoCapitalize="characters" onFocus={() => void sugerir()} onChange={(e) => cambiar(n, { lote: e.target.value })} />
+          {elegir ? (
+            <select className="input" style={{ flex: 2, minWidth: 0 }} aria-label={`Lote de ${p.nombre ?? p.itemCode}`} value={f.lote}
+              onChange={(e) => { if (e.target.value === OTRO) { setAMano(true); cambiar(n, { lote: '' }) } else cambiar(n, { lote: e.target.value }) }}>
+              <option value="">Elegí la pieza…</option>
+              {f.lote && !hechos.some((h) => h.lote === f.lote) && <option value={f.lote}>{f.lote}</option>}
+              {hechos.map((h) => (
+                <option key={h.lote} value={h.lote}>{h.lote} · quedan {formatoCantidad(h.disponible)}{h.nro_of ? ` · OF ${h.nro_of}` : ''}{h.en_sap ? '' : ' · todavía no entró a SAP'}</option>
+              ))}
+              <option value={OTRO}>Otro lote (escribirlo)…</option>
+            </select>
+          ) : <input className="input" style={{ flex: 2, minWidth: 0 }} aria-label={`Lote de ${p.nombre ?? p.itemCode}`} placeholder="N° de lote" value={f.lote} maxLength={MAX_LOTE}
+            list={lista} autoCapitalize="characters" onFocus={() => void sugerir()} onChange={(e) => cambiar(n, { lote: e.target.value })} />}
           <input className="input" style={{ flex: 1, minWidth: 70 }} aria-label="Cantidad" inputMode="decimal" value={f.cantidad}
             placeholder={filas.length === 1 ? formatoCantidad(p.necesita) : 'Cantidad'} onChange={(e) => cambiar(n, { cantidad: e.target.value })} />
           <span className="meta">{unidad}</span>
@@ -119,6 +146,7 @@ function Componente({ tarea, p, cargado }: { tarea: Tarea; p: ComponentePedido; 
         </div>
       ))}
       <datalist id={lista}>{sugeridos.map((s) => <option key={s} value={s} />)}</datalist>
+      {cargado?.sapEstado === 'pendiente' && cargado.sapMensaje && !tocado && <div className="meta" style={{ marginTop: 4 }}>⏳ {cargado.sapMensaje}</div>}
       {cargado?.sapEstado === 'error' && !tocado && <div className="error-msg" style={{ textAlign: 'left' }}>SAP rechazó la emisión: {cargado.sapMensaje}</div>}
       {error && <div className="error-msg" style={{ textAlign: 'left' }}>{error}</div>}
       <div style={{ display: 'flex', gap: 8, marginTop: 6, alignItems: 'center', flexWrap: 'wrap' }}>

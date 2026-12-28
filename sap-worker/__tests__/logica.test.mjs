@@ -174,3 +174,12 @@ describe('mensajes en español con el dato concreto (17/12)', () => {
     expect(txt).toBe('SAP no dejó hacer el recibo: Something unexpected (código -1).')
   })
 })
+
+it('28/12 OF 1122: lote inexistente no se confunde con falta de stock', async () => {
+  const { mensajeClaro } = await import('../logica.mjs')
+  const r = (m) => ({ status: 400, data: { error: { code: '-5002', message: m } } })
+  const ctx = { etapa: 'emision', mov: {}, emision: { itemCode: 'ALACOB0000001', almacen: 'ALM03', cantidad: 4.2 } }
+  expect(mensajeClaro(r('480000112 - Batch/serial number 28/12 selected in row 1 does not exist; specify a valid batch/serial number'), ctx))
+    .toBe('El lote "28/12" de ALACOB0000001 no existe en SAP. Corregir el número de lote en Logística: se manda solo al guardarlo.')
+  expect(mensajeClaro(r('Otra cosa'), ctx)).toBe('SAP no dejó emitir ALACOB0000001: Otra cosa (código -5002).')
+})
