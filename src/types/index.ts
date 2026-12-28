@@ -410,7 +410,7 @@ export interface ComponenteConLote {
   nombre?: string
   porUnidad: number
   uom?: string
-  /** Tiene receta propia: el lote lo carga el operario (los insumos, logística). */
+  /** Tiene receta propia (semielaborado). Solo informativo: todos los carga logística. */
   semi: boolean
 }
 export interface OfComponentes {

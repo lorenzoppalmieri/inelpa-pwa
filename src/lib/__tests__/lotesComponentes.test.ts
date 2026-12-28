@@ -6,14 +6,12 @@ const LINEAS = [
   { itemCode: 'BOBBAJ0000263', porUnidad: 1, semi: true },
 ]
 describe('v2.93 lotes de componentes manuales', () => {
-  it('insumos a logística, semielaborados al operario, por la cantidad de la tarea', () => {
-    expect(componentesPedidos(LINEAS, { cantidad: 2 }, 'logistica')).toMatchObject([{ itemCode: 'ALAALU0000014', necesita: 47 }])
-    expect(componentesPedidos(LINEAS, { cantidad: 2 }, 'operario')).toMatchObject([{ itemCode: 'BOBBAJ0000263', necesita: 2 }])
-    expect(componentesPedidos(LINEAS, {}, 'todos')).toHaveLength(2)
-    expect(componentesPedidos(undefined, {}, 'todos')).toEqual([])   // OF todavía sin leer: no se pide nada
+  it('logística carga todos (insumos y semielaborados), por la cantidad de la tarea', () => {
+    expect(componentesPedidos(LINEAS, { cantidad: 2 })).toMatchObject([{ itemCode: 'ALAALU0000014', necesita: 47 }, { itemCode: 'BOBBAJ0000263', necesita: 2 }])
+    expect(componentesPedidos(undefined, {})).toEqual([])   // OF todavía sin leer: no se pide nada
   })
   it('falta el que no se cargó o quedó vacío', () => {
-    const p = componentesPedidos(LINEAS, {}, 'todos')
+    const p = componentesPedidos(LINEAS, {})
     const c = (itemCode: string, n: number) => ({ id: itemCode, tareaId: 't', itemCode, lotes: n ? [{ lote: 'A', cantidad: n }] : [], actualizado: '' })
     expect(componentesSinLote(p, [c('ALAALU0000014', 1), c('BOBBAJ0000263', 0)]).map((x) => x.itemCode)).toEqual(['BOBBAJ0000263'])
   })

@@ -8,12 +8,12 @@ import { MAX_LOTE } from '../lib/loteProducido'
 import { formatoCantidad, unidadCorta } from '../lib/materiales'
 import {
   componentesPedidos, componentesSinLote, idLotesConsumo, leerFilas, totalLotes,
-  type ComponentePedido, type FilaLote, type QuienCarga,
+  type ComponentePedido, type FilaLote,
 } from '../lib/lotesComponentes'
 import { guardarLotesConsumo } from '../sync/syncEngine'
 
 /** Lo que hay que cargar en una tarea y lo que falta. */
-export function useLotesTarea(tarea: Tarea, quien: QuienCarga) {
+export function useLotesTarea(tarea: Tarea) {
   const datos = useLiveQuery(async () => {
     const orden = tarea.ordenId ? await db.ordenes.get(tarea.ordenId) : undefined
     const of = orden?.sapDocEntry ? await db.ofComponentes.get(String(orden.sapDocEntry)) : undefined
@@ -22,23 +22,23 @@ export function useLotesTarea(tarea: Tarea, quien: QuienCarga) {
     return { lineas: propia ? of.lineas : [], cargados: await db.lotesConsumo.where('tareaId').equals(tarea.id).toArray() }
   }, [tarea.id, tarea.ordenId, tarea.tipo, tarea.esPrototipo, tarea.componenteCodigo])
   return useMemo(() => {
-    const pedidos = componentesPedidos(datos?.lineas, tarea, quien)
+    const pedidos = componentesPedidos(datos?.lineas, tarea)
     const cargados = datos?.cargados ?? []
     return { listo: !!datos, pedidos, cargados, faltan: componentesSinLote(pedidos, cargados) }
-  }, [datos, tarea, quien])
+  }, [datos, tarea])
 }
 
 // ============================================================
 // v2.93 — Carga del lote de los componentes de emisión manual de UNA tarea.
-// La usan logística (insumos), el operario (semielaborados) y Envíos a SAP (todo).
+// Solo Logística: la emisión es suya; el operario hace el recibo (28/12/2026).
 // ============================================================
-export default function LotesTarea({ tarea, quien }: { tarea: Tarea; quien: QuienCarga }) {
-  const { listo, pedidos, cargados, faltan } = useLotesTarea(tarea, quien)
+export default function LotesTarea({ tarea }: { tarea: Tarea }) {
+  const { listo, pedidos, cargados, faltan } = useLotesTarea(tarea)
   if (!listo || pedidos.length === 0) return null
   return (
     <div className="bobinado-box">
       <div style={{ fontWeight: 700, marginBottom: 6 }}>
-        {quien === 'operario' ? 'Lote de las piezas que usaste' : 'Lote de los materiales'}{' '}
+        Lotes para la emisión{' '}
         {faltan.length === 0
           ? <span className="prep-chip entregado">✓ Completo</span>
           : <span className="prep-chip urgente">Faltan {faltan.length} de {pedidos.length}</span>}
@@ -94,7 +94,7 @@ function Componente({ tarea, p, cargado }: { tarea: Tarea; p: ComponentePedido; 
     <div style={{ borderTop: '1px solid var(--borde)', padding: '8px 0' }}>
       <div>
         {cargado?.lotes.length && !tocado ? '✓ ' : ''}<strong>{p.nombre ?? p.itemCode}</strong>
-        <span className="meta"> · {p.itemCode} · necesita {formatoCantidad(p.necesita)} {unidad}</span>
+        <span className="meta"> · {p.itemCode}{p.semi ? ' · semielaborado' : ''} · necesita {formatoCantidad(p.necesita)} {unidad}</span>
       </div>
       {filas.map((f, n) => (
         <div key={n} style={{ display: 'flex', gap: 8, marginTop: 6, alignItems: 'center' }}>

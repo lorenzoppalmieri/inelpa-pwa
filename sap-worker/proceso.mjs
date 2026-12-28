@@ -98,7 +98,7 @@ export async function procesar(sl, mov, log) {
   const plan = planEmisiones({ ...mov, emisiones, componentesConLote: [] }, rOf.data)
 
   // v2.93 (decisión del 28/12/2026): el lote de los componentes manuales se carga
-  // en la PWA (insumos logística, semielaborados el operario). Si falta alguno NO
+  // en la PWA, siempre Logística (el operario hace el recibo). Si falta alguno NO
   // se manda nada: el recibo espera y vuelve solo a la cola cuando lo cargan. Lo
   // que ya se emitió a mano en SAP no figura como pendiente y no frena.
   // Quién lleva lote lo dice SAP; si no contesta, vale la copia de la PWA.
@@ -112,7 +112,7 @@ export async function procesar(sl, mov, log) {
   }
   if (faltan.length) {
     return { resultado: 'error', errorCodigo: 'FALTA_LOTE_COMP', emisiones,
-      errorMensaje: `Falta cargar el lote de: ${faltan.join('; ')}. Insumos: Logística. Semielaborados: el operario. Al completarlo se manda solo.` }
+      errorMensaje: `Falta cargar el lote de: ${faltan.join('; ')}. Lo carga Logística en Materiales por estación. Al completarlo se manda solo.` }
   }
 
   for (const e of plan.emisiones) {

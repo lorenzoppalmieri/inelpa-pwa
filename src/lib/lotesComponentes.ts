@@ -6,14 +6,12 @@ import { cantidadTarea } from './saldoOF'
 // v2.93 — LOTES DE LOS COMPONENTES DE EMISIÓN MANUAL
 //
 // SAP no acepta la emisión de un componente con lote si no se le dice cuál. Lo
-// cargan en la PWA (decisión de Lorenzo, 28/12/2026):
-//   · INSUMOS (alambre, chapa, pintura)     -> Logística, al preparar la entrega
-//   · SEMIELABORADOS (bobinas, porta placa) -> el operario, antes de finalizar
+// carga LOGÍSTICA en la PWA, para todos los componentes (insumos y
+// semielaborados). Regla de Lorenzo (28/12/2026): la EMISIÓN es siempre y solo de
+// Logística; el RECIBO (lote de la pieza fabricada), siempre y solo del operario.
 // Qué componentes son lo lee el worker de SAP (sap_of_componentes): acá no se
 // adivina. Si la OF todavía no se leyó, no se pide nada.
 // ============================================================
-
-export type QuienCarga = 'logistica' | 'operario' | 'todos'
 
 const red = (n: number) => Math.round(n * 1000) / 1000
 
@@ -24,12 +22,10 @@ export interface ComponentePedido extends ComponenteConLote {
   necesita: number
 }
 
-/** Componentes de los que hay que cargar lote en esta tarea, según quién mira. */
-export function componentesPedidos(lineas: ComponenteConLote[] | undefined, tarea: Pick<Tarea, 'cantidad'>, quien: QuienCarga): ComponentePedido[] {
+/** Componentes de los que hay que cargar lote en esta tarea. */
+export function componentesPedidos(lineas: ComponenteConLote[] | undefined, tarea: Pick<Tarea, 'cantidad'>): ComponentePedido[] {
   const m = new Map<string, ComponentePedido>()
   for (const l of lineas ?? []) {
-    if (quien === 'operario' && !l.semi) continue
-    if (quien === 'logistica' && l.semi) continue
     const necesita = red(l.porUnidad * cantidadTarea(tarea))
     const prev = m.get(l.itemCode)
     if (prev) prev.necesita = red(prev.necesita + necesita)

@@ -25,7 +25,7 @@ laboratorio: aprueba ────┴─> Supabase: cola sap_movimientos
 Por cada recibo:
 1. Lee la OF en SAP (estado y líneas).
 2. **Caso B:** emite cada componente **manual** con saldo pendiente (`POST /InventoryGenExits`). Emite lo proporcional a lo que se recibe.
-   - Si **lleva lote**, usa el que se cargó en la PWA: insumos Logística, semielaborados el operario (v2.93). Si falta, no manda nada y espera: al cargarlo vuelve solo a la cola. Lo que ya se emitió a mano en SAP no se repite.
+   - Si **lleva lote**, usa el que se cargó en la PWA: siempre Logística (v2.94). Si falta, no manda nada y espera: al cargarlo vuelve solo a la cola. Lo que ya se emitió a mano en SAP no se repite.
 3. **Caso A** (y cierre del B): hace el recibo (`POST /InventoryGenEntries`). SAP consume solo los automáticos **en ese momento** (sin recibo no hay consumo automático). El lote / serie del producto se manda solo si SAP lo maneja para ese artículo.
 4. Informa a Supabase el N° de documento de SAP, o el error. Planificación lo ve en **Planificación → Envíos a SAP**.
 

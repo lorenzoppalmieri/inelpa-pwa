@@ -7,7 +7,7 @@ import LotesTarea from './LotesTarea'
 
 // ============================================================
 // v2.93 — Recibos que SAP espera porque falta el lote de un componente. Se ve en
-// Logística y en Envíos a SAP. Al guardar el lote, la base los devuelve sola a la
+// Logística, que es quien los carga. Al guardar el lote, la base los devuelve sola a la
 // cola (trigger lotes_consumo_destrabar). Se lee en línea; sin nada, no se dibuja.
 // ============================================================
 interface Fila { id: string; origen_tipo: string; origen_id: string; doc_num: string | null; item_code: string; error_mensaje: string | null }
@@ -48,7 +48,7 @@ export default function RecibosSinLote() {
           <details key={f.id} className="card">
             <summary><strong>OF {f.doc_num ?? '—'}</strong> · {f.item_code}</summary>
             <div className="meta" style={{ margin: '6px 0' }}>{f.error_mensaje}</div>
-            {t && <LotesTarea tarea={t} quien="todos" />}
+            {t && <LotesTarea tarea={t} />}
           </details>
         )
       })}

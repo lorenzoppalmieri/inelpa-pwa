@@ -6,7 +6,6 @@ import { traerTodoDe, type ConsultaPaginable } from '../../lib/supabaseFetch'
 import { useAuth } from '../../auth/AuthContext'
 import { esSuperAdmin } from '../../auth/roles'
 import { fechaCorta, hhmm } from '../../lib/time'
-import RecibosSinLote from '../RecibosSinLote'
 
 // ============================================================
 // v2.73 — ENVÍOS A SAP (Planificación) · v2.83: latido del worker y detalle de cada envío
@@ -196,7 +195,6 @@ export default function EnviosSap() {
       {latidos === 'sin-tabla' && (
         <div className="meta" style={{ marginBottom: 10 }}>Para ver si el enviador a SAP está conectado, falta correr el SQL v2.83.</div>
       )}
-      {puedeOperar && <RecibosSinLote />}
       <div className="logi-kpis">
         <div className={'logi-kpi' + (n((m) => CON_PROBLEMA.has(m.estado)) > 0 ? ' prio-alta' : '')}>
           <div className="n">{n((m) => CON_PROBLEMA.has(m.estado))}</div><div className="l">Con problema</div>

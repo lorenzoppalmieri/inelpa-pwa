@@ -123,10 +123,10 @@ describe('procesar un recibo', () => {
     expect(r.emisiones.map((e) => e.itemCode)).toEqual(['AISCAN0000014'])
   })
 
-  it('v2.93: transformador: el lote de la parte activa cargado por el operario gana al de la ficha', async () => {
+  it('v2.93: transformador: el lote de la parte activa cargado por logística gana al de la ficha', async () => {
     const sap = sapFalso()
-    await procesar(sap, { ...MOV, lotesComponentes: [{ itemCode: 'PARDIS0000130', lote: 'FICHA' }, { itemCode: 'PARDIS0000130', lote: 'OPER', cantidad: 1 }] }, nada)
-    expect(sap.pedidos.find((p) => p.ruta === '/InventoryGenExits').cuerpo.DocumentLines[0].BatchNumbers).toEqual([{ BatchNumber: 'OPER', Quantity: 1 }])
+    await procesar(sap, { ...MOV, lotesComponentes: [{ itemCode: 'PARDIS0000130', lote: 'FICHA' }, { itemCode: 'PARDIS0000130', lote: 'LOGI', cantidad: 1 }] }, nada)
+    expect(sap.pedidos.find((p) => p.ruta === '/InventoryGenExits').cuerpo.DocumentLines[0].BatchNumbers).toEqual([{ BatchNumber: 'LOGI', Quantity: 1 }])
   })
 
   it('17/12: si el producto NO lleva lote en SAP, el recibo va sin BatchNumbers aunque la tarea tenga lote', async () => {

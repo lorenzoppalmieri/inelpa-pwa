@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
-import { SECTORES, sectorById, nombreSemielaborado, type SectorId } from '../../types'
+import { SECTORES, sectorById, nombreSemielaborado, type SectorId, type Tarea } from '../../types'
 import { useRosterLogistica } from '../../logistica/useRosterLogistica'
 import { descripcionSemiTarea } from '../../data/catalogo'
 import { formatoCantidad, recetaPorArticulo } from '../../lib/materiales'
@@ -91,6 +91,12 @@ export default function MaterialesPorEstacion() {
     + tablero.enPreparacion.filter((i) => i.urgencia === 'urgente').length
   const sinNombre = useMemo(() => new Set(lineas.filter((l) => !l.childName).map((l) => l.childCode)).size, [lineas])
 
+  // v2.94: entregadas cuyo trabajo sigue abierto: si quedó un lote sin cargar, se ve.
+  const entregadasAbiertas = useMemo(() => {
+    const ids = new Set(preparaciones.filter((p) => p.estado === 'entregado').map((p) => p.id))
+    return tareas.filter((t) => ids.has(t.id) && t.estado !== 'finalizada')
+  }, [tareas, preparaciones])
+
   async function preparar(i: ItemEntrega) {
     setGuardando(i.tarea.id); setMsg('')
     await guardarPreparacionMaterial(marcarEnPreparacion(i.tarea, i.prep, responsable || usuario?.nombre, usuario?.nombre, new Date().toISOString()))
@@ -149,6 +155,9 @@ export default function MaterialesPorEstacion() {
       {msg && <div className="meta" style={{ marginBottom: 10, color: 'var(--estado-fin)' }}>{msg}</div>}
 
       {puedeOperar && <RecibosSinLote />}
+      {puedeOperar && entregadasAbiertas.map((t) => (
+        <EntregadaSinLote key={t.id} tarea={t} titulo={`${nombreMaquina(t.maquinaId)}${t.ordenId && nroOrden.get(t.ordenId) ? ` · OF ${nroOrden.get(t.ordenId)}` : ''}`} />
+      ))}
 
       <div className="prep-tablero">
         <section>
@@ -196,6 +205,18 @@ export default function MaterialesPorEstacion() {
   )
 }
 
+/** Ya entregada pero con lotes sin cargar. Completa = no se dibuja. */
+function EntregadaSinLote({ tarea, titulo }: { tarea: Tarea; titulo: string }) {
+  const { faltan } = useLotesTarea(tarea)
+  if (faltan.length === 0) return null
+  return (
+    <details className="card" style={{ marginBottom: 10 }}>
+      <summary>⚠ Entregada sin {faltan.length} lote(s): <strong>{titulo}</strong> · {nombreSemielaborado(tarea, descripcionSemiTarea(tarea))}</summary>
+      <LotesTarea tarea={tarea} />
+    </details>
+  )
+}
+
 /** "hoy 15:00" · "vie. 20/11 07:00" */
 function cuando(iso: string | undefined, ahora: Date): string {
   if (!iso) return 'sin fecha'
@@ -222,9 +243,9 @@ function TarjetaEntrega({ i, ahora, puedeOperar, guardando, nombreMaquina, nombr
   const t = i.tarea
   const u = URGENCIA[i.urgencia]
   const ocupado = guardando === t.id
-  // v2.93: lote de los insumos de emisión manual. No bloquea la entrega física
+  // v2.93: lote de los componentes de emisión manual. No bloquea la entrega física
   // (el operario lo necesita ya), pero avisa: sin el lote el recibo no entra a SAP.
-  const lotes = useLotesTarea(t, 'logistica')
+  const lotes = useLotesTarea(t)
   function entregar() {
     if (lotes.faltan.length && !window.confirm(`Faltan los lotes de:\n\n${lotes.faltan.map((f) => `• ${f.nombre ?? f.itemCode}`).join('\n')}\n\nSin el lote, el recibo no entra a SAP. ¿Entregar igual y cargarlos después?`)) return
     void onEntregar(i)
@@ -271,7 +292,7 @@ function TarjetaEntrega({ i, ahora, puedeOperar, guardando, nombreMaquina, nombr
           </tbody>
         </table>
       </details>
-      {puedeOperar && i.etapa === 'en_preparacion' && <LotesTarea tarea={t} quien="logistica" />}
+      {puedeOperar && i.etapa === 'en_preparacion' && <LotesTarea tarea={t} />}
       {puedeOperar && (
         <div className="prep-acciones">
           {i.etapa === 'por_preparar' && (

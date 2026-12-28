@@ -13,7 +13,6 @@ import { componentePorCodigo } from '../../data/catalogo'
 import { cantidadTarea } from '../../lib/saldoOF'
 import MaterialesTarea from '../MaterialesTarea'
 import { MAX_LOTE, requiereLote, validarLote } from '../../lib/loteProducido'
-import LotesTarea, { useLotesTarea } from '../LotesTarea'
 import { tiempoNetoMin } from '../../lib/kpi'
 import ModalParada from './ModalParada'
 import ConfirmarAccion from '../ui/ConfirmarAccion'
@@ -92,8 +91,6 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
   const reqLote = requiereLote(tarea, orden, articulo)
   const [lote, setLote] = useState(tarea.loteProducido ?? '')
   const [errLote, setErrLote] = useState('')
-  // v2.93: lote de los semielaborados que consume (emisión manual en SAP).
-  const lotesSemis = useLotesTarea(tarea, 'operario')
   const [asignando, setAsignando] = useState(false)
 
   /** Asigna (o desasigna) el responsable REAL de la tarea. Escribe en Dexie y
@@ -256,11 +253,6 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
       if (!v.ok) { setErrLote(v.error); window.alert(v.error); return }
       setErrLote('')
       loteProducido = v.lote
-    }
-    // v2.93: sin el lote de las piezas que usó, SAP no acepta la emisión ni el recibo.
-    if (lotesSemis.faltan.length) {
-      window.alert(`Falta cargar el lote de:\n\n${lotesSemis.faltan.map((f) => `• ${f.nombre ?? f.itemCode}`).join('\n')}\n\nCompletalo en "Lote de las piezas que usaste" y tocá Guardar lote.`)
-      return
     }
     // v2.80: si el sector tiene planilla RIT, se completa la planilla en vez
     // del "¿la pieza está OK?". La tarea se cierra cuando se guarda la planilla.
@@ -492,7 +484,7 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
       {reqLote && (tarea.estado === 'en_proceso' || tarea.estado === 'pausada') && (
         <div className="bobinado-box">
           <div className="field">
-            <label>N° de lote de la pieza (obligatorio para finalizar)</label>
+            <label>N° de lote de la pieza que fabricaste (obligatorio para finalizar)</label>
             <input className="input" value={lote} maxLength={MAX_LOTE}
               onChange={(e) => { setLote(e.target.value); if (errLote) setErrLote('') }}
               placeholder="Ej. L-2026-045" autoCapitalize="characters" />
@@ -500,7 +492,6 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
           {errLote && <div className="error-msg" style={{ textAlign: 'left' }}>{errLote}</div>}
         </div>
       )}
-      {(tarea.estado === 'en_proceso' || tarea.estado === 'pausada') && <LotesTarea tarea={tarea} quien="operario" />}
       {tarea.loteProducido && tarea.estado === 'finalizada' && (
         <div className="meta" style={{ marginBottom: 10 }}>Lote: <strong>{tarea.loteProducido}</strong></div>
       )}
