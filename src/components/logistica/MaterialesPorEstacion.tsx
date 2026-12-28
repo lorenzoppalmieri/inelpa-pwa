@@ -14,6 +14,7 @@ import { fechaCorta, fmtDur, hhmm } from '../../lib/time'
 import { eliminarPreparacionMaterial, guardarPreparacionMaterial } from '../../sync/syncEngine'
 import { useAuth } from '../../auth/AuthContext'
 import LotesTarea, { useLotesTarea } from '../LotesTarea'
+import { loteCerrado } from '../../lib/lotesComponentes'
 import RecibosSinLote from '../RecibosSinLote'
 
 // ============================================================
@@ -110,6 +111,11 @@ export default function MaterialesPorEstacion() {
   }
   async function deshacer(i: ItemEntrega) {
     if (!i.prep) return
+    // v2.95: lo que ya se descontó en SAP no vuelve atrás desde la PWA.
+    if (i.etapa === 'entregado' && (await db.lotesConsumo.where('tareaId').equals(i.tarea.id).toArray()).some(loteCerrado)) {
+      window.alert('Los materiales de esta entrega ya se emitieron en SAP.\n\nPara devolverlos hay que hacer la devolución en SAP.')
+      return
+    }
     setGuardando(i.tarea.id); setMsg('')
     const atras = deshacerPaso(i.prep, new Date().toISOString())
     if (atras) await guardarPreparacionMaterial(atras)
@@ -148,7 +154,7 @@ export default function MaterialesPorEstacion() {
       </div>
 
       <div className="meta" style={{ marginBottom: 12 }}>
-        Receta de SAP × cantidad de cada tarea, ordenado por urgencia y arranque previsto (Gantt). El movimiento de stock sigue siendo la transferencia de SAP.
+        Receta de SAP × cantidad de cada tarea, ordenado por urgencia y arranque previsto (Gantt). Al tocar «Entregado» se emiten en SAP los materiales con lote.
         {sinNombre > 0 && <> · {sinNombre} material(es) se ven con el código porque SAP todavía no mandó ese artículo.</>}
         {!puedeOperar && <> · Solo lectura para tu usuario.</>}
       </div>
@@ -247,7 +253,7 @@ function TarjetaEntrega({ i, ahora, puedeOperar, guardando, nombreMaquina, nombr
   // (el operario lo necesita ya), pero avisa: sin el lote el recibo no entra a SAP.
   const lotes = useLotesTarea(t)
   function entregar() {
-    if (lotes.faltan.length && !window.confirm(`Faltan los lotes de:\n\n${lotes.faltan.map((f) => `• ${f.nombre ?? f.itemCode}`).join('\n')}\n\nSin el lote, el recibo no entra a SAP. ¿Entregar igual y cargarlos después?`)) return
+    if (lotes.faltan.length && !window.confirm(`Faltan los lotes de:\n\n${lotes.faltan.map((f) => `• ${f.nombre ?? f.itemCode}`).join('\n')}\n\nSin el lote no se descuentan en SAP y el recibo queda esperando. ¿Entregar igual y cargarlos después?`)) return
     void onEntregar(i)
   }
   const enCurso = t.estado === 'en_proceso' || t.estado === 'pausada'

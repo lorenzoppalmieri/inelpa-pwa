@@ -40,6 +40,9 @@ export function componentesSinLote(pedidos: ComponentePedido[], cargados: LotesC
   return pedidos.filter((p) => !con.has(p.itemCode))
 }
 
+/** Ya está (o puede estar) en SAP: el lote no se cambia más. Misma regla que la base. */
+export const loteCerrado = (c?: LotesConsumo) => !!c?.sapEstado && ['ok', 'enviando', 'incierto', 'descartado'].includes(c.sapEstado)
+
 export interface FilaLote { lote: string; cantidad: string }
 
 /** "23,5" o "23.5" */

@@ -23,8 +23,8 @@ const supabase = createClient(
 Deno.serve(
   crearHandlerMovimientos({
     tokenEsperado: Deno.env.get('SAP_WORKER_TOKEN'),
-    tomar: async (limite, worker) => {
-      const { data, error } = await supabase.rpc('sap_mov_tomar', { p_limite: limite, p_worker: worker })
+    tomar: async (limite, worker, emisiones) => {
+      const { data, error } = await supabase.rpc('sap_mov_tomar', { p_limite: limite, p_worker: worker, p_emisiones: emisiones })
       if (error) throw new Error(error.message)
       return data
     },

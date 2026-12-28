@@ -19,7 +19,8 @@ import { tokenValido } from './sapHandler.ts'
 
 export interface DepsMovimientos {
   tokenEsperado: string | undefined
-  tomar: (limite: number, worker: string | null) => Promise<unknown>
+  /** emisiones: el worker sabe procesar movimientos tipo 'emision' (v2.95). */
+  tomar: (limite: number, worker: string | null, emisiones: boolean) => Promise<unknown>
   resultado: (p: Record<string, unknown>) => Promise<unknown>
   /** v2.93: OF que el worker tiene que leer de SAP (componentes manuales con lote). */
   ofsALeer?: (limite: number) => Promise<unknown>
@@ -96,7 +97,7 @@ export function crearHandlerMovimientos(deps: DepsMovimientos) {
         const lim = Number(body.limite ?? 5)
         const limite = Number.isInteger(lim) && lim > 0 ? Math.min(lim, 50) : 5
         const worker = typeof body.worker === 'string' ? body.worker.slice(0, 60) : null
-        const movimientos = await deps.tomar(limite, worker)
+        const movimientos = await deps.tomar(limite, worker, body.emisiones === true)
         return json(200, { ok: true, movimientos: movimientos ?? [] })
       }
       if (body.accion === 'resultado') {

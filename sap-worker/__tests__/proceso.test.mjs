@@ -262,3 +262,40 @@ describe('28/12: SAP ya tiene un documento con fecha posterior (OF 1054 real)', 
     expect(r.errorMensaje).not.toMatch(/stock/i)
   })
 })
+
+describe('v2.95: la emisión sale al entregar, separada del recibo', () => {
+  const EMI = { id: ID, tipo: 'emision', docEntry: 1684, docNum: '774', itemCode: 'PLACOB0000013', cantidad: 22, fechaDoc: '2026-12-28', intentos: 1, lotesComponentes: [{ lote: 'R1', cantidad: 12 }, { lote: 'R2', cantidad: 10 }] }
+  const of = (emitido, tipo = 'im_Manual', estado = 'boposReleased') => ({ status: 200, data: { ProductionOrderStatus: estado, ProductionOrderLines: [
+    { LineNumber: 1, ItemNo: 'PLACOB0000013', BaseQuantity: 11.5, PlannedQuantity: 23, IssuedQuantity: emitido, Warehouse: 'ALM03', ProductionOrderIssueType: tipo }] } })
+  const posts = (s) => s.pedidos.filter((p) => p.metodo === 'POST')
+
+  it('emite solo ese componente, con sus lotes, y nunca hace un recibo', async () => {
+    const s = sapFalso({ 'GET /ProductionOrders(': of(0) })
+    expect(await procesar(s, EMI, nada)).toMatchObject({ resultado: 'ok', sapDocNum: 99 })
+    expect(posts(s)).toHaveLength(1)
+    expect(posts(s)[0]).toMatchObject({ ruta: '/InventoryGenExits', cuerpo: { DocumentLines: [{ BaseEntry: 1684, BaseLine: 1, Quantity: 22, BatchNumbers: [{ BatchNumber: 'R1', Quantity: 12 }, { BatchNumber: 'R2', Quantity: 10 }] }] } })
+  })
+  it('no repite: ya emitido a mano, o ya enviado en un intento anterior', async () => {
+    const a = sapFalso({ 'GET /ProductionOrders(': of(23) })
+    expect((await procesar(a, EMI, nada)).resultado).toBe('ok')
+    const b = sapFalso({ 'GET /ProductionOrders(': of(0), 'GET /InventoryGenExits': { status: 200, data: { value: [{ DocEntry: 7, DocNum: 70 }] } } })
+    expect(await procesar(b, { ...EMI, intentos: 2 }, nada)).toMatchObject({ resultado: 'ok', sapDocNum: 70 })
+    const c = sapFalso({ 'GET /InventoryGenExits': { status: 400, data: null } })
+    expect((await procesar(c, { ...EMI, intentos: 2 }, nada)).resultado).toBe('incierto')
+    for (const s of [a, b, c]) expect(posts(s)).toHaveLength(0)
+  })
+  it('automático, OF cerrada o artículo ajeno: error claro sin mandar nada', async () => {
+    for (const [o, item, cod] of [[of(0, 'im_Backflush'), 'PLACOB0000013', 'ES_AUTOMATICO'], [of(0, 'im_Manual', 'boposClosed'), 'PLACOB0000013', 'OF_NO_LIBERADA'], [of(0), 'OTRO', 'NO_ESTA_EN_OF']]) {
+      const s = sapFalso({ 'GET /ProductionOrders(': o })
+      expect(await procesar(s, { ...EMI, itemCode: item }, nada)).toMatchObject({ resultado: 'error', errorCodigo: cod })
+      expect(posts(s)).toHaveLength(0)
+    }
+  })
+  it('el recibo no espera ni repite lo que Logística ya emitió, aunque quede saldo (22 de 23)', async () => {
+    const s = sapFalso({ 'GET /ProductionOrders(': of(22), "GET /Items('PLACOB0000013')": { status: 200, data: { ManageBatchNumbers: 'tYES' } } })
+    const rec = { ...MOV, itemCode: 'BOBBAJ0000154', serie: undefined, lote: 'L', cantidad: 2, lotesComponentes: [], componentesConLote: [] }
+    expect(await procesar(s, rec, nada)).toMatchObject({ resultado: 'error', errorCodigo: 'FALTA_LOTE_COMP' })
+    expect((await procesar(s, { ...rec, emitidos: ['PLACOB0000013'] }, nada)).resultado).toBe('ok')
+    expect(posts(s).map((p) => p.ruta)).toEqual(['/InventoryGenEntries'])
+  })
+})

@@ -7,7 +7,7 @@ import { supabase } from '../lib/supabaseClient'
 import { MAX_LOTE } from '../lib/loteProducido'
 import { formatoCantidad, unidadCorta } from '../lib/materiales'
 import {
-  componentesPedidos, componentesSinLote, idLotesConsumo, leerFilas, totalLotes,
+  componentesPedidos, componentesSinLote, idLotesConsumo, leerFilas, loteCerrado, totalLotes,
   type ComponentePedido, type FilaLote,
 } from '../lib/lotesComponentes'
 import { guardarLotesConsumo } from '../sync/syncEngine'
@@ -82,10 +82,22 @@ function Componente({ tarea, p, cargado }: { tarea: Tarea; p: ComponentePedido; 
     if (!r.ok) { setError(r.error); return }
     if (!r.lotes.length && !cargado?.lotes.length) { setError('Ingresá el número de lote.'); return }
     await guardarLotesConsumo({
+      ...cargado,
       id: idLotesConsumo(tarea.id, p.itemCode), tareaId: tarea.id, itemCode: p.itemCode, lotes: r.lotes,
       cargadoPor: usuario?.nombre, actualizado: new Date().toISOString(),
     })
     setTocado(false); setError('')
+  }
+
+  if (cargado && loteCerrado(cargado)) {
+    const txt = cargado.sapEstado === 'ok' ? `✓ Emitido en SAP${cargado.sapDocNum ? ` N° ${cargado.sapDocNum}` : ''}`
+      : cargado.sapEstado === 'enviando' ? 'Enviando a SAP…' : cargado.sapEstado === 'descartado' ? 'Emisión descartada' : 'Verificar en SAP'
+    return (
+      <div style={{ borderTop: '1px solid var(--borde)', padding: '8px 0' }}>
+        <strong>{p.nombre ?? p.itemCode}</strong> <span className={cargado.sapEstado === 'ok' ? 'prep-chip entregado' : 'prep-chip hoy'}>{txt}</span>
+        <div className="meta">{cargado.lotes.map((l) => `Lote ${l.lote}: ${formatoCantidad(l.cantidad)} ${unidad}`).join(' · ')}</div>
+      </div>
+    )
   }
 
   const leido = leerFilas(filas, p.necesita)
@@ -107,6 +119,7 @@ function Componente({ tarea, p, cargado }: { tarea: Tarea; p: ComponentePedido; 
         </div>
       ))}
       <datalist id={lista}>{sugeridos.map((s) => <option key={s} value={s} />)}</datalist>
+      {cargado?.sapEstado === 'error' && !tocado && <div className="error-msg" style={{ textAlign: 'left' }}>SAP rechazó la emisión: {cargado.sapMensaje}</div>}
       {error && <div className="error-msg" style={{ textAlign: 'left' }}>{error}</div>}
       <div style={{ display: 'flex', gap: 8, marginTop: 6, alignItems: 'center', flexWrap: 'wrap' }}>
         {tocado && <button type="button" className="btn btn-primary" onClick={() => void guardar()}>Guardar lote</button>}

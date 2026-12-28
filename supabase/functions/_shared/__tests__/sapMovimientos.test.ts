@@ -101,3 +101,10 @@ describe('v2.93: componentes manuales con lote de cada OF', () => {
     expect((await h(post({ accion: 'of_componentes', docEntry: 'x', lineas: [] }))).status).toBe(400)
   })
 })
+
+it('v2.95: un worker viejo (sin emisiones: true) no recibe emisiones', async () => {
+  const pedidos: boolean[] = []
+  const h = crearHandlerMovimientos({ tokenEsperado: TOKEN, tomar: async (_l, _w, e) => { pedidos.push(e); return [] }, resultado: async () => ({ ok: true }) })
+  await h(post({ accion: 'tomar' })); await h(post({ accion: 'tomar', emisiones: true }))
+  expect(pedidos).toEqual([false, true])
+})

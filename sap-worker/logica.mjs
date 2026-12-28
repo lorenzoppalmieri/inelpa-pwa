@@ -260,7 +260,7 @@ export function mensajeClaro(r, ctx = {}) {
 
   // Lote o serie sin indicar.
   if (codigo === '-4014' || /batch\/serial|batch number|serial number/i.test(txt)) {
-    if (ctx.emision) return `${conNombre(ctx.emision.itemCode, ctx.emision.nombre)} lleva lote en SAP. Emitirlo a mano en SAP y Reintentar.`
+    if (ctx.emision) return `${conNombre(ctx.emision.itemCode, ctx.emision.nombre)} lleva lote en SAP: revisar el número y la cantidad cargados.`
     return `${mov.itemCode ?? 'El artículo'} lleva lote o serie en SAP y no se indicó. Cargarlo en la tarea y Reintentar.`
   }
 

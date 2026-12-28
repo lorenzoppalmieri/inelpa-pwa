@@ -218,12 +218,13 @@ export function ofComponentesFromRow(r: OfComponentesRow): OfComponentes {
     })),
   }
 }
-export interface LotesConsumoRow { id: string; tarea_id: string; item_code: string; lotes: LoteUsado[] | null; cargado_por: string | null; actualizado_en: string }
+export interface LotesConsumoRow { id: string; tarea_id: string; item_code: string; lotes: LoteUsado[] | null; cargado_por: string | null; actualizado_en: string; sap_estado?: string | null; sap_doc_num?: number | null; sap_mensaje?: string | null }
 export function lotesConsumoFromRow(r: LotesConsumoRow): LotesConsumo {
   return {
     id: r.id, tareaId: r.tarea_id, itemCode: r.item_code,
     lotes: (r.lotes ?? []).map((l) => ({ lote: String(l.lote), cantidad: Number(l.cantidad) })),
     cargadoPor: r.cargado_por ?? undefined, actualizado: r.actualizado_en,
+    sapEstado: (r.sap_estado ?? undefined) as LotesConsumo['sapEstado'], sapDocNum: r.sap_doc_num ?? undefined, sapMensaje: r.sap_mensaje ?? undefined,
   }
 }
 export function lotesConsumoToRow(l: LotesConsumo): LotesConsumoRow {

@@ -425,6 +425,10 @@ export interface LotesConsumo {
   itemCode: string
   lotes: LoteUsado[]
   cargadoPor?: string
+  // v2.95: en qué quedó la emisión en SAP. Lo escribe la base; la PWA no lo manda.
+  sapEstado?: 'pendiente' | 'enviando' | 'ok' | 'error' | 'bloqueado' | 'incierto' | 'descartado'
+  sapDocNum?: number
+  sapMensaje?: string
   actualizado: string
 }
 

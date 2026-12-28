@@ -23,7 +23,8 @@ import { fechaCorta, hhmm } from '../../lib/time'
 
 interface MovimientoSap {
   id: string
-  origen_tipo: 'tarea' | 'laboratorio'
+  tipo: 'recibo' | 'emision'
+  origen_tipo: 'tarea' | 'laboratorio' | 'lotes'
   origen_id: string
   orden_id: string | null
   doc_num: string | null
@@ -107,7 +108,7 @@ export default function EnviosSap() {
     try {
       const filas = await traerTodoDe<MovimientoSap>('sap_movimientos', () =>
         sb.from('sap_movimientos')
-          .select('id, origen_tipo, origen_id, orden_id, doc_num, item_code, cantidad, lote, serie, estado, intentos, sap_doc_num, emisiones, error_codigo, error_mensaje, creado_en, confirmado_en')
+          .select('id, tipo, origen_tipo, origen_id, orden_id, doc_num, item_code, cantidad, lote, serie, estado, intentos, sap_doc_num, emisiones, error_codigo, error_mensaje, creado_en, confirmado_en')
           .or(`estado.neq.ok,creado_en.gte.${desde}`)
           .order('creado_en', { ascending: false })
           .order('id') as unknown as ConsultaPaginable<MovimientoSap>)
@@ -224,7 +225,7 @@ export default function EnviosSap() {
         <div style={{ overflowX: 'auto' }}>
           <table className="tabla-detalle">
             <thead>
-              <tr><th>Fecha</th><th>Origen</th><th>OF</th><th>Artículo</th><th className="num">Cant.</th><th>Lote / serie</th><th>Estado</th><th>SAP</th><th>Detalle</th><th></th></tr>
+              <tr><th>Fecha</th><th>Movimiento</th><th>OF</th><th>Artículo</th><th className="num">Cant.</th><th>Lote / serie</th><th>Estado</th><th>SAP</th><th>Detalle</th><th></th></tr>
             </thead>
             <tbody>
               {lista.map((m) => {
@@ -234,7 +235,7 @@ export default function EnviosSap() {
                   <Fragment key={m.id}>
                   <tr>
                     <td>{fechaCorta(m.creado_en)} {hhmm(m.creado_en)}</td>
-                    <td>{m.origen_tipo === 'laboratorio' ? 'Laboratorio' : 'Tarea'}</td>
+                    <td>{m.tipo === 'emision' ? <><strong>Emisión</strong><div className="meta">Logística</div></> : <><strong>Recibo</strong><div className="meta">{m.origen_tipo === 'laboratorio' ? 'Laboratorio' : 'Producción'}</div></>}</td>
                     <td>{m.doc_num ?? '—'}</td>
                     <td style={{ whiteSpace: 'normal' }}>
                       {(m.orden_id && modeloDe.get(m.orden_id)) || m.item_code}
@@ -244,7 +245,7 @@ export default function EnviosSap() {
                     <td>{m.serie ? `Serie ${m.serie}` : (m.lote ?? '—')}</td>
                     <td><span className={e.clase}>{e.txt}</span>{m.intentos > 1 && <div className="meta">{m.intentos} intentos</div>}</td>
                     <td>
-                      {m.sap_doc_num ? <>Recibo <strong>{m.sap_doc_num}</strong></> : '—'}
+                      {m.sap_doc_num ? <>{m.tipo === 'emision' ? 'Emisión' : 'Recibo'} <strong>{m.sap_doc_num}</strong></> : '—'}
                       {(m.emisiones ?? []).filter((x) => !x.aMano).length > 0 && <div className="meta">{(m.emisiones ?? []).filter((x) => !x.aMano).length} emisión(es)</div>}
                       {(m.emisiones ?? []).some((x) => x.aMano) && (
                         <div className="meta" style={{ color: 'var(--estado-pausa, #d97706)' }} title="Llevan lote en SAP: la emisión de producción se hace a mano en SAP">

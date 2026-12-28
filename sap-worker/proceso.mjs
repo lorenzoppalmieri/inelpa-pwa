@@ -62,8 +62,49 @@ async function buscarFaltantes(sl, mov, of) {
   return out
 }
 
+/**
+ * EMISIÓN de un componente (v2.95): la dispara Logística al entregar, separada
+ * del recibo. Usa los lotes y cantidades cargados en la PWA.
+ */
+async function procesarEmision(sl, mov, log) {
+  const error = (errorCodigo, errorMensaje) => ({ resultado: 'error', errorCodigo, errorMensaje, emisiones: null })
+  if (Number(mov.intentos) > 1) {
+    try {
+      const ya = await buscarPorComentario(sl, 'InventoryGenExits', comentarioEmision(mov, mov.itemCode))
+      if (ya) {
+        log(`  la emisión ya existía en SAP (DocNum ${ya.DocNum}): se marca como hecha`)
+        return { resultado: 'ok', sapDocEntry: ya.DocEntry, sapDocNum: ya.DocNum, emisiones: null }
+      }
+    } catch {
+      return { resultado: 'incierto', emisiones: null, errorMensaje: 'No se pudo comprobar en SAP si la emisión ya estaba hecha. Revisarlo en SAP; si no está, Reintentar.' }
+    }
+  }
+  const rOf = await sl.pedir('GET', `/ProductionOrders(${Number(mov.docEntry)})?$select=AbsoluteEntry,DocumentNumber,ProductionOrderStatus,ProductionOrderLines`)
+  if (rOf.status !== 200) return fallo(rOf, { etapa: 'leer_of', mov }, null)
+  const estadoOf = String(rOf.data?.ProductionOrderStatus ?? '')
+  if (estadoOf && !/released|liberad/i.test(estadoOf)) {
+    return error('OF_NO_LIBERADA', `La OF ${mov.docNum ?? mov.docEntry} está ${estadoOfEnPalabras(estadoOf)} en SAP: no admite emisiones.`)
+  }
+  const lineas = (rOf.data?.ProductionOrderLines ?? []).filter((l) => l.ItemNo === mov.itemCode)
+  if (!lineas.length) return error('NO_ESTA_EN_OF', `${mov.itemCode} no figura en la OF ${mov.docNum ?? mov.docEntry} de SAP. Descartar.`)
+  const manuales = lineas.filter((l) => /manual/i.test(String(l.ProductionOrderIssueType ?? '')))
+  if (!manuales.length) return error('ES_AUTOMATICO', `${mov.itemCode} es de consumo automático: SAP lo descuenta solo con el recibo. Descartar.`)
+  const l = manuales.find((x) => Number(x.PlannedQuantity ?? 0) - Number(x.IssuedQuantity ?? 0) > 1e-6)
+  if (!l) {
+    log('  ya estaba todo emitido en SAP: no se repite')
+    return { resultado: 'ok', sapDocEntry: null, sapDocNum: null, emisiones: null }
+  }
+  const lotes = (mov.lotesComponentes ?? []).map((x) => ({ lote: x.lote, cantidad: Number(x.cantidad) })).filter((x) => x.lote && x.cantidad > 0)
+  if (!lotes.length) return error('FALTA_LOTE', `Falta el lote de ${mov.itemCode}. Lo carga Logística.`)
+  const e = { itemCode: mov.itemCode, nombre: l.ItemName ?? undefined, baseLine: l.LineNumber, almacen: l.Warehouse, lotes, cantidad: lotes.reduce((s, x) => s + x.cantidad, 0) }
+  const r = await enviar(sl, '/InventoryGenExits', armarEmision(mov, e), log)
+  if (r.status !== 201 && r.status !== 200) return fallo(r, { etapa: 'emision', mov, of: rOf.data, emision: e }, null)
+  return { resultado: 'ok', sapDocEntry: r.data?.DocEntry, sapDocNum: r.data?.DocNum, emisiones: null }
+}
+
 /** Procesa UN movimiento contra SAP. Devuelve lo que se informa a Supabase. */
 export async function procesar(sl, mov, log) {
+  if (mov.tipo === 'emision') return procesarEmision(sl, mov, log)
   // Lo anotado «a mano» se recalcula en cada intento contra lo emitido en SAP: si
   // ya lo emitieron, el aviso desaparece (28/12, OF 1113).
   const emisiones = (mov.emisiones ?? []).filter((e) => !e.aMano)
@@ -96,10 +137,14 @@ export async function procesar(sl, mov, log) {
 
   // Caso B: componentes manuales pendientes.
   const plan = planEmisiones({ ...mov, emisiones, componentesConLote: [] }, rOf.data)
+  // v2.95: lo que Logística ya emitió para esta tarea. Se mira por tarea y no solo
+  // por el saldo de SAP: si usó 22 de 23, queda saldo pero no hay nada que esperar.
+  const emitidos = new Set(mov.emitidos ?? [])
+  plan.emisiones = plan.emisiones.filter((e) => !emitidos.has(e.itemCode))
 
   // v2.93 (decisión del 28/12/2026): el lote de los componentes manuales se carga
-  // en la PWA, siempre Logística (el operario hace el recibo). Si falta alguno NO
-  // se manda nada: el recibo espera y vuelve solo a la cola cuando lo cargan. Lo
+  // en la PWA, siempre Logística, y su emisión sale al entregar (v2.95). Si falta
+  // alguna, el recibo espera y vuelve solo a la cola cuando esa emisión entra. Lo
   // que ya se emitió a mano en SAP no figura como pendiente y no frena.
   // Quién lleva lote lo dice SAP; si no contesta, vale la copia de la PWA.
   const faltan = []
@@ -112,7 +157,7 @@ export async function procesar(sl, mov, log) {
   }
   if (faltan.length) {
     return { resultado: 'error', errorCodigo: 'FALTA_LOTE_COMP', emisiones,
-      errorMensaje: `Falta cargar el lote de: ${faltan.join('; ')}. Lo carga Logística en Materiales por estación. Al completarlo se manda solo.` }
+      errorMensaje: `Espera la emisión de Logística: ${faltan.join('; ')}. Cuando entre a SAP, este recibo se manda solo.` }
   }
 
   for (const e of plan.emisiones) {

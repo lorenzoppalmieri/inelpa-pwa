@@ -30,7 +30,7 @@ const DIR = path.dirname(fileURLToPath(import.meta.url))
 const ARGS = new Set(process.argv.slice(2))
 // Versión del código del worker: sale en la primera línea del log para saber
 // qué código está corriendo (un worker abierto desde antes sigue con el viejo).
-const VERSION_WORKER = '2.94 (28/12: los lotes de la emisión los carga Logística)'
+const VERSION_WORKER = '2.95 (28/12: la emisión sale al entregar)'
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ---------------- configuración y log ----------------
@@ -87,14 +87,14 @@ async function puente(cfg, cuerpo) {
 
 // ---------------- ciclo ----------------
 async function pasada(cfg, sl, log) {
-  const t = await puente(cfg, { accion: 'tomar', limite: 5, worker: cfg.nombreWorker })
+  const t = await puente(cfg, { accion: 'tomar', limite: 5, worker: cfg.nombreWorker, emisiones: true })
   if (t.status !== 200) {
     log(`Supabase no respondió bien al pedir la cola (HTTP ${t.status}): ${JSON.stringify(t.data).slice(0, 300)}`)
     return 0
   }
   const movs = Array.isArray(t.data?.movimientos) ? t.data.movimientos : []
   for (const mov of movs) {
-    log(`OF ${mov.docNum ?? mov.docEntry} · ${mov.itemCode} x ${mov.cantidad}${mov.lote ? ` lote ${mov.lote}` : ''}${mov.serie ? ` serie ${mov.serie}` : ''} (intento ${mov.intentos})`)
+    log(`${mov.tipo === 'emision' ? 'EMISIÓN' : 'RECIBO'} OF ${mov.docNum ?? mov.docEntry} · ${mov.itemCode} x ${mov.cantidad}${mov.lote ? ` lote ${mov.lote}` : ''}${mov.serie ? ` serie ${mov.serie}` : ''} (intento ${mov.intentos})`)
     let rep
     sl.tomarTraza() // v2.83: la traza arranca limpia para cada movimiento
     try {
@@ -108,7 +108,7 @@ async function pasada(cfg, sl, log) {
     for (const t of traza) {
       if (t.metodo === 'POST') log(`  ${t.metodo} ${t.ruta} -> HTTP ${t.status}${t.respuesta?.DocNum ? ` · DocNum ${t.respuesta.DocNum}` : ''}`)
     }
-    log(`  -> ${rep.resultado}${rep.sapDocNum ? ` · recibo DocNum ${rep.sapDocNum}` : ''}${rep.errorMensaje ? ` · ${rep.errorMensaje}` : ''}`)
+    log(`  -> ${rep.resultado}${rep.sapDocNum ? ` · ${mov.tipo === 'emision' ? 'emisión' : 'recibo'} DocNum ${rep.sapDocNum}` : ''}${rep.errorMensaje ? ` · ${rep.errorMensaje}` : ''}`)
     const inf = await puente(cfg, { accion: 'resultado', id: mov.id, ...rep, traza })
     if (inf.status !== 200) log(`  !! no se pudo informar el resultado a Supabase (HTTP ${inf.status}). El movimiento vuelve a la cola en 10 minutos y se verificará en SAP.`)
   }

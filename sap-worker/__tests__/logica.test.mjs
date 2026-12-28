@@ -160,7 +160,7 @@ describe('mensajes en español con el dato concreto (17/12)', () => {
     expect(mensajeClaro({ status: 400, data: { error: { code: '-10', message: 'Quantity falls into negative inventory  [DocumentLines.ItemCode][line: 1]' } } }, { etapa: 'emision', mov: {}, emision }))
       .toBe('Falta stock de HIECHA0000002 (Chapa negra) en ALM03 (la emisión necesita 0,95). Cargar stock en SAP y Reintentar.')
     expect(mensajeClaro({ status: 400, data: { error: { code: '-4014', message: 'Cannot add row without complete selection of batch/serial numbers' } } }, { etapa: 'emision', mov: {}, emision }))
-      .toBe('HIECHA0000002 (Chapa negra) lleva lote en SAP. Emitirlo a mano en SAP y Reintentar.')
+      .toBe('HIECHA0000002 (Chapa negra) lleva lote en SAP: revisar el número y la cantidad cargados.')
     expect(mensajeClaro({ status: 404, data: { error: { code: '-2028', message: 'Entity with the specified value does not exist or the navigation property has no content.' } } }, { etapa: 'leer_of', mov: { docNum: '1005' } }))
       .toBe('La OF 1005 no existe en SAP. Descartar.')
     expect(mensajeClaro({ status: 401, data: { error: { code: '-304', message: 'Fail to NONE-SSO login from SLD.' } } }, {}))
