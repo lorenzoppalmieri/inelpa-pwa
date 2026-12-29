@@ -1,6 +1,7 @@
-import type { LineaReceta, PreparacionMaterial, SectorId, Tarea } from '../types'
+import type { LineaReceta, OrdenProduccion, PreparacionMaterial, SectorId, Tarea } from '../types'
 import { esReparacion } from '../types'
-import { cantidadTarea } from './saldoOF'
+import { cantidadTarea, esOfSap } from './saldoOF'
+import { esEtapaQueFabrica } from './loteProducido'
 import { materialesDeTarea, type MaterialCalculado } from './materiales'
 
 // ============================================================
@@ -51,6 +52,24 @@ export function etapaEntrega(t: Tarea, prep?: PreparacionMaterial): { etapa: Eta
   }
   if (prep?.estado === 'entregado' && faltan <= 0) return { etapa: 'entregado', complemento: false, unidades: total }
   return { etapa: 'por_preparar', complemento: yaEntregadas > 0, unidades: faltan > 0 ? faltan : total }
+}
+
+/**
+ * v3.01: ¿la tarea tiene que esperar a Logística para arrancar? (Lorenzo,
+ * 29/12/2026: "debería dejar arrancar una vez que logística entregue".)
+ *
+ * Solo frena lo que Logística VE en su tablero y puede entregar: OF de SAP con
+ * receta, en la etapa que fabrica la pieza. Si frenara algo sin tarjeta, el
+ * operario quedaría trabado sin que nadie pudiera destrabarlo. Lo que ya se
+ * inició nunca se frena. Una entrega parcial (la tarea creció) alcanza.
+ */
+export function esperaMateriales(
+  t: Tarea, orden: OrdenProduccion | undefined, tieneReceta: boolean, prep?: PreparacionMaterial,
+): boolean {
+  if (t.estado !== 'pendiente' || t.inicioReal) return false
+  if (esReparacion(t) || t.esPrototipo || !tieneReceta || !orden || !esOfSap(orden)) return false
+  if (!esEtapaQueFabrica(t, orden)) return false
+  return prep?.estado !== 'entregado' && !(prep?.unidadesEntregadas)
 }
 
 /** Fecha local YYYY-MM-DD (la planta trabaja en hora argentina, no en UTC). */

@@ -30,7 +30,12 @@ export const MAX_LOTE = 36
 export function requiereLote(t: Pick<Tarea, 'tipo' | 'sectorId' | 'esPrototipo'>, orden: OrdenProduccion | undefined, articulo: ArticuloSap | undefined): boolean {
   if (esReparacion(t as Tarea) || t.esPrototipo) return false
   if (!esOfSap(orden) || !articulo?.manejaLote || articulo.id !== orden.itemCode) return false
-  const sugerido = sectorSugeridoSap(orden.itemCode, orden.linea)
+  return esEtapaQueFabrica(t, orden)
+}
+
+/** ¿Es la etapa que fabrica la pieza? (Pintar una cuba es otra tarea de la misma OF.) */
+export function esEtapaQueFabrica(t: Pick<Tarea, 'sectorId'>, orden: OrdenProduccion): boolean {
+  const sugerido = orden.itemCode ? sectorSugeridoSap(orden.itemCode, orden.linea) : undefined
   return !sugerido || areaDemora(sugerido) === areaDemora(t.sectorId)
 }
 

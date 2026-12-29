@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { LineaReceta, PreparacionMaterial, Tarea } from '../../types'
+import type { LineaReceta, OrdenProduccion, PreparacionMaterial, Tarea } from '../../types'
 import { recetaPorArticulo } from '../materiales'
 import {
-  deshacerPaso, etapaEntrega, marcarEnPreparacion, marcarEntregado, tableroEntregas, urgenciaEntrega,
+  deshacerPaso, esperaMateriales, etapaEntrega, marcarEnPreparacion, marcarEntregado, tableroEntregas, urgenciaEntrega,
 } from '../preparacionMaterial'
 import { preparacionFromRow, preparacionToRow } from '../../sync/mappers'
 
@@ -99,6 +99,35 @@ describe('tablero', () => {
   it('los materiales de la tarjeta son por las unidades a preparar', () => {
     const tb = tableroEntregas(todas, preps, RECETAS, planes, AHORA)
     expect(tb.porPreparar.find((i) => i.tarea.id === hoy.id)?.materiales[0].cantidad).toBe(123)   // 5 × 24,6
+  })
+})
+
+describe('v3.01: no arranca sin la entrega de Logística', () => {
+  const of = { id: 'o1', origen: 'sap', sapDocEntry: 1, itemCode: BOBINA, linea: 'distribucion' } as OrdenProduccion
+  it('frena hasta que se toca Entregado, y Deshacer vuelve a frenar', () => {
+    const t = tarea({ cantidad: 1 })
+    expect(esperaMateriales(t, of, true)).toBe(true)
+    const p1 = marcarEnPreparacion(t, undefined, 'Juan', undefined, AHORA_ISO)
+    expect(esperaMateriales(t, of, true, p1)).toBe(true)
+    const p2 = marcarEntregado(t, p1, undefined, undefined, AHORA_ISO)
+    expect(esperaMateriales(t, of, true, p2)).toBe(false)
+    expect(esperaMateriales(t, of, true, deshacerPaso(p2, AHORA_ISO)!)).toBe(true)
+  })
+  it('una entrega parcial alcanza, también mientras preparan el complemento', () => {
+    const t = tarea({ cantidad: 15 })
+    const parcial = prep(t.id, { estado: 'entregado', unidadesEntregadas: 10 })
+    expect(esperaMateriales(t, of, true, parcial)).toBe(false)
+    expect(esperaMateriales(t, of, true, marcarEnPreparacion(t, parcial, 'Juan', undefined, AHORA_ISO))).toBe(false)
+  })
+  it('no frena lo que Logística no puede entregar ni lo ya iniciado', () => {
+    expect(esperaMateriales(tarea(), of, false)).toBe(false)
+    expect(esperaMateriales(tarea(), undefined, true)).toBe(false)
+    expect(esperaMateriales(tarea(), { id: 'm' } as OrdenProduccion, true)).toBe(false)
+    expect(esperaMateriales(tarea({ tipo: 'reparacion' }), of, true)).toBe(false)
+    expect(esperaMateriales(tarea({ esPrototipo: true }), of, true)).toBe(false)
+    expect(esperaMateriales(tarea({ estado: 'en_proceso' }), of, true)).toBe(false)
+    expect(esperaMateriales(tarea({ inicioReal: AHORA_ISO }), of, true)).toBe(false)
+    expect(esperaMateriales(tarea({ sectorId: 'montaje_po_dist' }), of, true)).toBe(false)   // otra etapa de la misma OF
   })
 })
 

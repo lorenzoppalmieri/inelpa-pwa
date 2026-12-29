@@ -4,13 +4,14 @@ import { db } from '../../db/dexie'
 import type { Tarea, CausaParada, DatosBobinado } from '../../types'
 import { sectorById, causaLabel, requiereDatosBobinado, esCausaLogistica, nombreSemielaborado, minutosRecupTarea,
   esMontajeRural, esCuentaEquipo, colaboradoresReales } from '../../types'
-import { guardarTarea, guardarLaboratorio } from '../../sync/syncEngine'
+import { guardarTarea, guardarLaboratorio, refrescarPreparacionMaterial } from '../../sync/syncEngine'
 import type { TareaLaboratorio } from '../../types'
 import { useAuth } from '../../auth/AuthContext'
 import { hhmm, cronometro, fmtDur, fechaCorta } from '../../lib/time'
 import { calcularTiempoNetoProductivo, calcularTiempoProductivo, recuperacionDiariaVigente } from '../../lib/calendario'
 import { componentePorCodigo } from '../../data/catalogo'
 import { cantidadTarea } from '../../lib/saldoOF'
+import { esperaMateriales } from '../../lib/preparacionMaterial'
 import MaterialesTarea from '../MaterialesTarea'
 import { MAX_LOTE, requiereLote, validarLote } from '../../lib/loteProducido'
 import { tiempoNetoMin } from '../../lib/kpi'
@@ -129,12 +130,37 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
   const nTarjetas = etapaBobina ? tarjetasDeTarea(tarjetasBobina, tarea).length : 0
   const [verTarjeta, setVerTarjeta] = useState(false)
 
-  function pedirIniciar() {
+  // v3.01: no se arranca hasta que Logística entregue (lib/preparacionMaterial
+  // decide cuándo aplica). Se lee siempre fresco de la base local.
+  async function faltaEntrega(): Promise<boolean> {
+    if (tarea.estado !== 'pendiente' || !tarea.componenteCodigo) return false
+    const [o, receta, prep] = await Promise.all([
+      tarea.ordenId ? db.ordenes.get(tarea.ordenId) : undefined,
+      db.materialesReceta.where('parentCode').equals(tarea.componenteCodigo).count(),
+      db.preparacionesMaterial.get(tarea.id),
+    ])
+    return esperaMateriales(tarea, o, receta > 0, prep)
+  }
+  const esperando = useLiveQuery(faltaEntrega, [tarea]) ?? false
+  const enPreparacion = useLiveQuery(async () => (await db.preparacionesMaterial.get(tarea.id))?.estado === 'en_preparacion', [tarea.id]) ?? false
+  const [consultando, setConsultando] = useState(false)
+
+  async function pedirIniciar() {
     // Misma guarda que `iniciar`, pero ANTES de preguntar: no tiene sentido
     // confirmar algo que después igual se rechaza.
     if (tabletCompartida && !tarea.operarioId && esCuentaEquipo(usuario)) {
       window.alert('Antes de arrancar, elegí quién va a hacer esta tarea en la lista de arriba a la derecha.')
       return
+    }
+    if (await faltaEntrega()) {
+      // Puede que Logística ya haya entregado y el aviso no haya llegado a este equipo.
+      setConsultando(true)
+      await refrescarPreparacionMaterial(tarea.id)
+      setConsultando(false)
+      if (await faltaEntrega()) {
+        window.alert('Todavía no podés iniciar esta tarea: Logística no entregó los materiales.\n\nSe habilita cuando Logística toque «Entregado». Si ya te los trajeron, avisales que lo marquen' + (navigator.onLine ? '.' : ' y revisá el Wi-Fi: este equipo está sin conexión.'))
+        return
+      }
     }
     setConfirmar('iniciar')
   }
@@ -562,7 +588,9 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
       {/* Acciones segun estado */}
       <div className="row-actions">
         {tarea.estado === 'pendiente' && (
-          <button className="btn btn-primary btn-bloque" onClick={pedirIniciar}>▶ Iniciar tarea</button>
+          <button className={'btn btn-bloque' + (esperando ? '' : ' btn-primary')} disabled={consultando} onClick={() => void pedirIniciar()}>
+            {!esperando ? '▶ Iniciar tarea' : enPreparacion ? '🚚 Logística está preparando los materiales' : '⏳ Esperando materiales de Logística'}
+          </button>
         )}
         {tarea.estado === 'en_proceso' && (
           <>

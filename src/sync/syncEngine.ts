@@ -1636,6 +1636,18 @@ export async function guardarPreparacionMaterial(p: PreparacionMaterial): Promis
   await db.preparacionesMaterial.put(p)
   await encolar({ entidad: 'preparacion_material', entidadId: p.id, tipo: 'upsert', payload: p })
 }
+/**
+ * v3.01: trae de la nube la entrega de UNA tarea. Lo usa "Iniciar" cuando el
+ * equipo todavía no se enteró de que Logística entregó (aviso en vivo perdido).
+ * Sin señal no hace nada: queda lo que haya en el equipo.
+ */
+export async function refrescarPreparacionMaterial(id: string): Promise<void> {
+  if (!supabase || !navigator.onLine) return
+  try {
+    const { data } = await supabase.from('preparaciones_material').select('*').eq('id', id).maybeSingle()
+    if (data) await db.preparacionesMaterial.put(preparacionFromRow(data as unknown as PreparacionMaterialRow))
+  } catch { /* sin red: se decide con lo local */ }
+}
 /** "Deshacer" desde En preparación: la tarea vuelve a Por preparar. */
 export async function eliminarPreparacionMaterial(id: string): Promise<void> {
   await db.preparacionesMaterial.delete(id)
