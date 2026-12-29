@@ -64,14 +64,15 @@ describe('completar y evaluar', () => {
 
   it('los campos obligatorios del encabezado se piden', () => {
     const f = faltantes(pa, todoOk('pa_dist'), {})
-    expect(f).toContain('Código de bobina F1')
-    expect(f).toContain('Código del núcleo')
+    expect(f).toContain('Bobina AT F1 (lote)')
+    expect(f).toContain('Núcleo (lote)')
     expect(faltantes(pa, todoOk('pa_dist'), { bobina_f1: 'B1', nucleo: 'N9' })).toEqual([])
   })
 
-  it('v2.86: PA pide la relación debajo de cada bobina, sin bloquear', () => {
+  it('v2.86: PA pide la BT y la relación debajo de cada bobina, sin bloquear', () => {
     for (const f of [FORMULARIOS_CALIDAD.pa_dist, FORMULARIOS_CALIDAD.pa_rural]) {
       expect(f.campos.filter((c) => c.debajoDe).map((c) => [c.key, c.debajoDe])).toEqual([
+        ['bobina_bt_f1', 'bobina_f1'], ['bobina_bt_f2', 'bobina_f2'], ['bobina_bt_f3', 'bobina_f3'],
         ['relacion_f1', 'bobina_f1'], ['relacion_f2', 'bobina_f2'], ['relacion_f3', 'bobina_f3'],
       ])
       // Todo "debajoDe" apunta a un campo que existe: si no, no se dibujaría.

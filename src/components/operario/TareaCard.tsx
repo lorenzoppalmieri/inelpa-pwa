@@ -23,6 +23,7 @@ import { generarAvisoDesdeParada, esCausaMantenimiento } from '../../mantenimien
 import { noConformidadDesdeDefectoTarea, noConformidadDesdeParada, paradasCalidad } from '../../sgo/integraciones'
 import ChecklistCalidad, { type ResultadoChecklist } from '../../calidad/ChecklistCalidad'
 import { CIRCUITO_ENCARGADO, MARCA_CIRCUITO, esDefectoDePlanilla, formularioParaTarea, idControlTarea, textoDefecto, type ControlCalidad } from '../../calidad/controles'
+import { bobinasDeTarea } from '../../calidad/bobinasPA'
 import { constructivoDe, type FormularioId } from '../../calidad/formularios'
 import { defectoVaAlEncargado, paradaVaAlEncargado } from '../../calidad/circuitoRetrabajo'
 import { guardarControlCalidad } from '../../sync/syncEngine'
@@ -121,6 +122,17 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
     datosBobinado: DatosBobinado | null
     loteProducido?: string
   }>(null)
+  // v3.05: lotes de bobinas y núcleo para la planilla de Parte Activa.
+  const planillaPA = checklist?.formularioId === 'pa_dist' || checklist?.formularioId === 'pa_rural'
+  const [lotesPA, setLotesPA] = useState<Record<string, string>>()
+  useEffect(() => {
+    if (!planillaPA) { setLotesPA(undefined); return }
+    let vivo = true
+    void bobinasDeTarea(tarea).then((x) => { if (vivo) setLotesPA(x) })
+    return () => { vivo = false }
+    // Solo al abrir la planilla: la tarea cambia de referencia mientras se completa.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planillaPA, tarea.id])
   // v2.88: sectores sin planilla: OK / con defecto / volver.
   const [calidadSimple, setCalidadSimple] = useState<null | { datosBobinado: DatosBobinado | null; loteProducido?: string }>(null)
   const [paradaPendiente, setParadaPendiente] = useState<{ causa: CausaParada; obs: string } | null>(null)
@@ -699,6 +711,7 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
           formularioId={checklist.formularioId}
           elegirHerreria={checklist.elegirHerreria}
           constructivo={constructivoDe(descripcionSemiTarea(tarea), tarea.modelo)}
+          sugeridos={lotesPA}
           encabezado={detallePieza}
           quien={`Colaborador: ${responsable ?? usuario?.nombre ?? ''}`}
           textoGuardar="Guardar y finalizar"

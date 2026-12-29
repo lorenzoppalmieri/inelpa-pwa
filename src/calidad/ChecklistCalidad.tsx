@@ -34,7 +34,7 @@ const BOTONES: { r: RespuestaItem; label: string; on: string; fg: string }[] = [
 
 export default function ChecklistCalidad({
   formularioId, elegirHerreria = false, encabezado, quien, inicial, textoGuardar, soloLectura = false,
-  constructivo: constructivoInicial, onGuardar, onCancelar,
+  constructivo: constructivoInicial, sugeridos, onGuardar, onCancelar,
 }: {
   formularioId?: FormularioId | 'ident_bobina' | 'retrabajo'
   /** Soldadura Distribución con pieza no identificada: primero se elige tapa/tanque o cuba. */
@@ -47,6 +47,8 @@ export default function ChecklistCalidad({
   soloLectura?: boolean
   /** v2.91: Llenado Integral o con tanque, si se pudo leer del modelo. */
   constructivo?: Constructivo
+  /** v3.05: datos que ya se conocen (lotes de bobinas). Llenan solo casilleros vacíos. */
+  sugeridos?: Record<string, string>
   onGuardar?: (r: ResultadoChecklist) => void | Promise<void>
   onCancelar: () => void
 }) {
@@ -71,6 +73,16 @@ export default function ChecklistCalidad({
       return n
     })
   }, [pideConstructivo, elegido, constructivo])
+
+  // v3.05: pueden llegar después de abrir la planilla; nunca pisan lo escrito.
+  useEffect(() => {
+    if (!sugeridos || soloLectura) return
+    setDatos((d) => {
+      const n = { ...d }
+      for (const [k, v] of Object.entries(sugeridos)) if (!n[k]?.trim()) n[k] = v
+      return n
+    })
+  }, [sugeridos, soloLectura])
 
   const falta = useMemo(() => (f ? faltantes(f, respuestas, datos) : []), [f, respuestas, datos])
   const resumen = useMemo(() => (f ? resumenControl(f, respuestas, datos) : null), [f, respuestas, datos])
@@ -217,6 +229,9 @@ export default function ChecklistCalidad({
                 ))}
               </div>
             </div>
+          )}
+          {!soloLectura && sugeridos && Object.keys(sugeridos).length > 0 && (
+            <div className="meta" style={{ marginBottom: 8 }}>✓ Lotes completados con lo que entregó Logística. Compará con la pieza y corregí si no coincide.</div>
           )}
           {f.campos.length > 0 && (
             <div className="form-grid" style={{ marginBottom: 8 }}>
