@@ -40,6 +40,18 @@ export function componentesSinLote(pedidos: ComponentePedido[], cargados: LotesC
   return pedidos.filter((p) => !con.has(p.itemCode))
 }
 
+/**
+ * v3.02: ¿se puede tocar "Entregado"? (Lorenzo, 29/12/2026: el lote es obligatorio.)
+ *   'faltan'   -> no se entrega hasta guardar todos los lotes.
+ *   'sin_leer' -> SAP todavía no informó qué componentes llevan lote (tarda ~2 min).
+ *                 Se avisa y se confirma: si la conexión con SAP está caída, un
+ *                 freno duro acá pararía la planta. El lote se pide apenas llega.
+ */
+export function controlEntrega(faltan: ComponentePedido[], sinLeer: boolean): 'ok' | 'faltan' | 'sin_leer' {
+  if (faltan.length) return 'faltan'
+  return sinLeer ? 'sin_leer' : 'ok'
+}
+
 /** Ya está (o puede estar) en SAP: el lote no se cambia más. Misma regla que la base. */
 export const loteCerrado = (c?: LotesConsumo) => !!c?.sapEstado && ['ok', 'enviando', 'incierto', 'descartado'].includes(c.sapEstado)
 

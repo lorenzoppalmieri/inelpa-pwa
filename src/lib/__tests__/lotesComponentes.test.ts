@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { componentesPedidos, componentesSinLote, leerFilas, totalLotes } from '../lotesComponentes'
+import { componentesPedidos, componentesSinLote, controlEntrega, leerFilas, totalLotes } from '../lotesComponentes'
 
 const LINEAS = [
   { itemCode: 'ALAALU0000014', porUnidad: 23.5, semi: false },
@@ -14,6 +14,12 @@ describe('v2.93 lotes de componentes manuales', () => {
     const p = componentesPedidos(LINEAS, {})
     const c = (itemCode: string, n: number) => ({ id: itemCode, tareaId: 't', itemCode, lotes: n ? [{ lote: 'A', cantidad: n }] : [], actualizado: '' })
     expect(componentesSinLote(p, [c('ALAALU0000014', 1), c('BOBBAJ0000263', 0)]).map((x) => x.itemCode)).toEqual(['BOBBAJ0000263'])
+  })
+  it('v3.02: sin todos los lotes no se entrega; si SAP no leyó la OF, se avisa', () => {
+    const p = componentesPedidos(LINEAS, {})
+    expect(controlEntrega(p, false)).toBe('faltan')
+    expect(controlEntrega([], true)).toBe('sin_leer')
+    expect(controlEntrega([], false)).toBe('ok')   // completo, o la OF no lleva lotes
   })
   it('un lote sin cantidad vale la receta; varios exigen cantidad; coma decimal', () => {
     expect(leerFilas([{ lote: ' R1 ', cantidad: '' }], 23.5)).toEqual({ ok: true, lotes: [{ lote: 'R1', cantidad: 23.5 }] })

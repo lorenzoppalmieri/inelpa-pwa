@@ -18,13 +18,13 @@ export function useLotesTarea(tarea: Tarea) {
     const orden = tarea.ordenId ? await db.ordenes.get(tarea.ordenId) : undefined
     const of = orden?.sapDocEntry ? await db.ofComponentes.get(String(orden.sapDocEntry)) : undefined
     // Pintar una cuba no consume los materiales de soldarla.
-    const propia = !!of && tarea.tipo !== 'reparacion' && !tarea.esPrototipo && tarea.componenteCodigo === orden?.itemCode
-    return { lineas: propia ? of.lineas : [], cargados: await db.lotesConsumo.where('tareaId').equals(tarea.id).toArray() }
+    const propia = !!orden?.sapDocEntry && tarea.tipo !== 'reparacion' && !tarea.esPrototipo && tarea.componenteCodigo === orden.itemCode
+    return { lineas: propia && of ? of.lineas : [], sinLeer: propia && !of, cargados: await db.lotesConsumo.where('tareaId').equals(tarea.id).toArray() }
   }, [tarea.id, tarea.ordenId, tarea.tipo, tarea.esPrototipo, tarea.componenteCodigo])
   return useMemo(() => {
     const pedidos = componentesPedidos(datos?.lineas, tarea)
     const cargados = datos?.cargados ?? []
-    return { listo: !!datos, pedidos, cargados, faltan: componentesSinLote(pedidos, cargados) }
+    return { listo: !!datos, sinLeer: !!datos?.sinLeer, pedidos, cargados, faltan: componentesSinLote(pedidos, cargados) }
   }, [datos, tarea])
 }
 

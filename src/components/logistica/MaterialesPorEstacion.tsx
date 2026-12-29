@@ -14,7 +14,7 @@ import { fechaCorta, fmtDur, hhmm } from '../../lib/time'
 import { eliminarPreparacionMaterial, guardarPreparacionMaterial } from '../../sync/syncEngine'
 import { useAuth } from '../../auth/AuthContext'
 import LotesTarea, { useLotesTarea } from '../LotesTarea'
-import { loteCerrado } from '../../lib/lotesComponentes'
+import { controlEntrega, loteCerrado } from '../../lib/lotesComponentes'
 import { hojasPreparacionHtml, imprimirHtml, type PedidoImpreso } from '../../lib/hojaPreparacion'
 import RecibosSinLote from '../RecibosSinLote'
 
@@ -281,11 +281,16 @@ function TarjetaEntrega({ i, ahora, puedeOperar, guardando, nombreMaquina, nombr
   const t = i.tarea
   const u = URGENCIA[i.urgencia]
   const ocupado = guardando === t.id
-  // v2.93: lote de los componentes de emisión manual. No bloquea la entrega física
-  // (el operario lo necesita ya), pero avisa: sin el lote el recibo no entra a SAP.
+  // v3.02: el lote es OBLIGATORIO para entregar (lib/lotesComponentes.controlEntrega).
   const lotes = useLotesTarea(t)
   function entregar() {
-    if (lotes.faltan.length && !window.confirm(`Faltan los lotes de:\n\n${lotes.faltan.map((f) => `• ${f.nombre ?? f.itemCode}`).join('\n')}\n\nSin el lote no se descuentan en SAP y el recibo queda esperando. ¿Entregar igual y cargarlos después?`)) return
+    if (!lotes.listo) return
+    const control = controlEntrega(lotes.faltan, lotes.sinLeer)
+    if (control === 'faltan') {
+      window.alert(`No se puede entregar: faltan los lotes de:\n\n${lotes.faltan.map((f) => `• ${f.nombre ?? f.itemCode}`).join('\n')}\n\nCargá cada lote, tocá «Guardar lote» y después «Entregado».`)
+      return
+    }
+    if (control === 'sin_leer' && !window.confirm('SAP todavía no informó qué materiales de esta OF llevan lote. Suele tardar unos 2 minutos: conviene cancelar y esperar.\n\nSi pasó más tiempo, avisá a Sistemas. ¿Entregar igual y cargar los lotes después?')) return
     void onEntregar(i)
   }
   const enCurso = t.estado === 'en_proceso' || t.estado === 'pausada'
