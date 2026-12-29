@@ -11,6 +11,7 @@ import {
   type ComponentePedido, type FilaLote,
 } from '../lib/lotesComponentes'
 import { guardarLotesConsumo } from '../sync/syncEngine'
+import { reintentarEmision } from '../lib/reintentoSap'
 
 /** Lo que hay que cargar en una tarea y lo que falta. */
 export function useLotesTarea(tarea: Tarea) {
@@ -61,6 +62,7 @@ function Componente({ tarea, p, cargado }: { tarea: Tarea; p: ComponentePedido; 
   const [filas, setFilas] = useState<FilaLote[]>(() => aFilas(cargado))
   const [tocado, setTocado] = useState(false)
   const [error, setError] = useState('')
+  const [reintentando, setReintentando] = useState(false)
   const [sugeridos, setSugeridos] = useState<string[]>([])
   const lista = `lotes-${tarea.id}-${p.itemCode}`
   const unidad = unidadCorta(p.uom)
@@ -106,6 +108,15 @@ function Componente({ tarea, p, cargado }: { tarea: Tarea; p: ComponentePedido; 
     setTocado(false); setError('')
   }
 
+  // v3.04: mismo lote, de nuevo a SAP (se ajustó el stock allá).
+  async function reintentar() {
+    if (!cargado) return
+    setReintentando(true); setError('')
+    const e = await reintentarEmision(cargado.id)
+    setReintentando(false)
+    if (e) setError(`No se pudo reintentar: ${e}`)
+  }
+
   if (cargado && loteCerrado(cargado)) {
     const txt = cargado.sapEstado === 'ok' ? `✓ Emitido en SAP${cargado.sapDocNum ? ` N° ${cargado.sapDocNum}` : ''}`
       : cargado.sapEstado === 'enviando' ? 'Enviando a SAP…' : cargado.sapEstado === 'descartado' ? 'Emisión descartada' : 'Verificar en SAP'
@@ -147,7 +158,14 @@ function Componente({ tarea, p, cargado }: { tarea: Tarea; p: ComponentePedido; 
       ))}
       <datalist id={lista}>{sugeridos.map((s) => <option key={s} value={s} />)}</datalist>
       {cargado?.sapEstado === 'pendiente' && cargado.sapMensaje && !tocado && <div className="meta" style={{ marginTop: 4 }}>⏳ {cargado.sapMensaje}</div>}
-      {cargado?.sapEstado === 'error' && !tocado && <div className="error-msg" style={{ textAlign: 'left' }}>SAP rechazó la emisión: {cargado.sapMensaje}</div>}
+      {cargado?.sapEstado === 'pendiente' && !cargado.sapMensaje && !tocado && <div className="meta" style={{ marginTop: 4 }}>⏳ En cola para SAP…</div>}
+      {cargado?.sapEstado === 'error' && !tocado && (
+        <>
+          <div className="error-msg" style={{ textAlign: 'left' }}>SAP rechazó la emisión: {cargado.sapMensaje}</div>
+          <button type="button" className="btn" style={{ marginTop: 6 }} disabled={reintentando} onClick={() => void reintentar()}
+            title="Vuelve a mandarlo a SAP con el mismo lote">{reintentando ? 'Mandando…' : '↻ Reintentar con el mismo lote'}</button>
+        </>
+      )}
       {error && <div className="error-msg" style={{ textAlign: 'left' }}>{error}</div>}
       <div style={{ display: 'flex', gap: 8, marginTop: 6, alignItems: 'center', flexWrap: 'wrap' }}>
         {tocado && <button type="button" className="btn btn-primary" onClick={() => void guardar()}>Guardar lote</button>}

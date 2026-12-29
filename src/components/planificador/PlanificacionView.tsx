@@ -12,7 +12,7 @@ import {
   type TipoTarea, type EstadoTarea,
   type DatosBobinado,
 } from '../../types'
-import { MODELOS_CATALOGO, modeloPorNombre, modeloDeOrden, componentesDeModelo, componentePorCodigo, descripcionSemiTarea } from '../../data/catalogo'
+import { MODELOS_CATALOGO, modeloPorNombre, modeloDeOrden, componentesDeModelo, descripcionSemiTarea } from '../../data/catalogo'
 import { guardarOrden, guardarTarea, eliminarTarea, eliminarOrden } from '../../sync/syncEngine'
 import { useAuth } from '../../auth/AuthContext'
 import { puedeCargarAusencias } from '../../auth/roles'
@@ -1601,7 +1601,7 @@ function PanelAsignar({ soloReparacion = false, focoTareaId = null, onFocoConsum
             {abierto && (
               <div style={{ margin: '-2px 0 12px 22px', display: 'grid', gap: 4 }}>
                 {tareasDelModelo(g.clave).map((t) => {
-                  const semi = componentePorCodigo(t.componenteCodigo)?.descripcion
+                  const semi = descripcionSemiTarea(t)
                   const of = t.ordenId ? nroOrdenDe.get(t.ordenId) : undefined
                   const extra = [of ? `OF ${of}` : '', semi ?? '', t.nroTransformador ? `N° ${t.nroTransformador}` : '', t.esPrototipo ? 'Prototipo' : '']
                     .filter(Boolean).join(' · ')

@@ -39,7 +39,27 @@ export function componentePorCodigo(codigo?: string): ComponenteSemielaborado | 
 // justamente su descripción. Sin código, no hay semielaborado: undefined.
 export function descripcionSemiTarea(t: { componenteCodigo?: string; modelo?: string }): string | undefined {
   if (!t.componenteCodigo) return undefined
-  return _compByCodigo.get(t.componenteCodigo)?.descripcion ?? (t.modelo || undefined)
+  const deCatalogo = _compByCodigo.get(t.componenteCodigo)?.descripcion
+  if (deCatalogo && t.modelo && contradiceASap(deCatalogo, t.modelo)) return t.modelo
+  return deCatalogo ?? (t.modelo || undefined)
+}
+
+/**
+ * v3.03: el catálogo viejo no puede contradecir a SAP. Bug de planta (29/12/2026,
+ * OF 1159): el catálogo tenía corridos 39 códigos de prensayugo inferior y mostraba
+ * "125/13" en una OF de 100/13. En una tarea de OF de SAP, `modelo` es el nombre del
+ * artículo: si es la misma pieza pero cambia potencia/tensión, material o fase, manda SAP.
+ * En las tareas de OF cargadas a mano `modelo` es el transformador ("TTD 100/13 ..."):
+ * otra pieza, no se compara.
+ */
+function contradiceASap(deCatalogo: string, nombreSap: string): boolean {
+  if (primeraPalabra(deCatalogo) !== primeraPalabra(nombreSap)) return false
+  return datosPieza(deCatalogo) !== datosPieza(nombreSap)
+}
+const primeraPalabra = (s: string) => s.trim().split(/\s+/)[0].toLowerCase()
+const datosPieza = (s: string) => {
+  const x = s.toLowerCase()
+  return [/\d+(?:[.,]\d+)?\/\d+/, /\b(?:cu|al)\b/, /\bf[123]\b/].map((r) => x.match(r)?.[0] ?? '').join('|')
 }
 
 // Componentes (semielaborados) asociados a un modelo, en orden de su BOM.

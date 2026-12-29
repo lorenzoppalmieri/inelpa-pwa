@@ -1,7 +1,7 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { Tarea, EstadoTarea, Maquina } from '../../types'
 import { sectorById, causaLabel, esParadaNoProductiva, nombreSemielaborado, minutosRecupTarea } from '../../types'
-import { componentePorCodigo } from '../../data/catalogo'
+import { descripcionSemiTarea } from '../../data/catalogo'
 import { hhmm, fmtDur, isoWeek, fechaCorta } from '../../lib/time'
 import { proximoInstanteLaborable, tramosLaborables, calcularTiempoNetoProductivo, calcularTiempoProductivo, estaAusente, esSabadoDevolucion, jornadaEspecialDe, type GrupoAlmuerzo } from '../../lib/calendario'
 import { programar, capacidadRecurso, encadenaPorPersona, describirMotivo, type Plan } from '../../lib/programacion'
@@ -697,8 +697,7 @@ export default function GanttOperativo({ tareas, agrupar, maquinas, operarios, n
                     // Etiqueta principal = SEMIELABORADO completo (nombre del maestro
                     // de articulos: incluye potencia/tension, fase y material).
                     // Fallback al modelo si la tarea no tiene semielaborado asignado.
-                    const comp = componentePorCodigo(b.tarea.componenteCodigo)
-                    const etiqueta = nombreSemielaborado(b.tarea, comp?.descripcion)
+                    const etiqueta = nombreSemielaborado(b.tarea, descripcionSemiTarea(b.tarea))
                     const semiTxt = etiqueta
                     // v2.18: se pisa con otra tarea del mismo recurso y el carril
                     // ya está en su capacidad. Es dato mal cargado, no un problema

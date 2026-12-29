@@ -9,7 +9,7 @@ import type { TareaLaboratorio } from '../../types'
 import { useAuth } from '../../auth/AuthContext'
 import { hhmm, cronometro, fmtDur, fechaCorta } from '../../lib/time'
 import { calcularTiempoNetoProductivo, calcularTiempoProductivo, recuperacionDiariaVigente } from '../../lib/calendario'
-import { componentePorCodigo } from '../../data/catalogo'
+import { componentePorCodigo, descripcionSemiTarea } from '../../data/catalogo'
 import { cantidadTarea } from '../../lib/saldoOF'
 import { esperaMateriales } from '../../lib/preparacionMaterial'
 import MaterialesTarea from '../MaterialesTarea'
@@ -396,7 +396,7 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
 
   // Titulo principal = SEMIELABORADO completo (o "PROTOTIPO · nota" si es prueba).
   const comp = componentePorCodigo(tarea.componenteCodigo)
-  const titulo = nombreSemielaborado(tarea, comp?.descripcion)
+  const titulo = nombreSemielaborado(tarea, descripcionSemiTarea(tarea))
   // v2.55: unidades de esta tarea (una OF de SAP se reparte entre estaciones).
   // Se muestra solo si es más de 1: las de siempre se ven igual que antes.
   const cant = cantidadTarea(tarea)
@@ -698,7 +698,7 @@ export default function TareaCard({ tarea, onIniciar }: { tarea: Tarea; onInicia
         <ChecklistCalidad
           formularioId={checklist.formularioId}
           elegirHerreria={checklist.elegirHerreria}
-          constructivo={constructivoDe(comp?.descripcion, tarea.modelo)}
+          constructivo={constructivoDe(descripcionSemiTarea(tarea), tarea.modelo)}
           encabezado={detallePieza}
           quien={`Colaborador: ${responsable ?? usuario?.nombre ?? ''}`}
           textoGuardar="Guardar y finalizar"

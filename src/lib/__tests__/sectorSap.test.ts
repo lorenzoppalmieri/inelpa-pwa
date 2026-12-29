@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { sectorSugeridoSap } from '../sectorSap'
-import { descripcionSemiTarea } from '../../data/catalogo'
+import { componentePorCodigo, descripcionSemiTarea, MODELOS_CATALOGO } from '../../data/catalogo'
 import { nombreSemielaborado, type Tarea } from '../../types'
 
 // ============================================================
@@ -63,6 +63,27 @@ describe('nombre del semielaborado de una tarea de OF de SAP', () => {
   it('artículo del catálogo: se sigue usando la descripción del catálogo', () => {
     expect(descripcionSemiTarea({ componenteCodigo: 'BOBBAJ0000110', modelo: 'TTD 16/13' }))
       .toBe('Bobina BT Distribucion Trifasica Cuadrado 16/13 F2 Cu')
+  })
+
+  it('v3.03: OF 1159 — el prensayugo inferior 100/13 no se muestra como 125/13', () => {
+    expect(componentePorCodigo('PREINF0000116')?.descripcion).toBe('Prensayugo Distribucion Inferior 100/13 Al')
+    expect(componentePorCodigo('PREINF0000114')?.descripcion).toBe('Prensayugo Distribucion Inferior 40/13 Al')
+    expect(componentePorCodigo('PREINF0000153')?.descripcion).toBe('Prensayugo Distribucion Inferior Baja Tension 2000/33 Al')
+  })
+
+  it('v3.03: si el catálogo contradice a SAP, manda SAP', () => {
+    const c = 'PREINF0000116'
+    expect(descripcionSemiTarea({ componenteCodigo: c, modelo: 'Prensayugo Distribucion Inferior 160/13 Al' })).toBe('Prensayugo Distribucion Inferior 160/13 Al')
+    // Un agregado de SAP que no cambia la pieza no parte los tiempos en dos grupos.
+    expect(descripcionSemiTarea({ componenteCodigo: c, modelo: 'Prensayugo Distribucion Inferior 100/13 Al Folio' })).toBe('Prensayugo Distribucion Inferior 100/13 Al')
+    expect(descripcionSemiTarea({ componenteCodigo: c, modelo: 'TTD 160/13 - Llenado Integral' })).toBe('Prensayugo Distribucion Inferior 100/13 Al')
+  })
+
+  it('v3.03: cada prensayugo de la receta es de la potencia, tensión y material de su transformador', () => {
+    for (const m of MODELOS_CATALOGO) for (const cod of m.componentes) {
+      const x = componentePorCodigo(cod)
+      if (x?.categoria === 'prensayugo') expect([m.nombre, x.potencia, x.tension, x.material]).toEqual([m.nombre, m.potencia, m.tension, m.material])
+    }
   })
 
   it('sin código no hay semielaborado', () => {

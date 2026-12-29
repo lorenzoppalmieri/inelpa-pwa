@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import type { Tarea } from '../../types'
 import { esReparacion, nombreSemielaborado, causaLabel } from '../../types'
-import { componentePorCodigo } from '../../data/catalogo'
+import { descripcionSemiTarea } from '../../data/catalogo'
 import { fmtDur, hhmm, fechaCorta } from '../../lib/time'
 import { metricasTarea, metricasTareaEnVentana, trabajoEnVentana, desglosePausas, type VentanaKPI } from '../../lib/kpi'
 import { auditarTiempos } from '../../lib/auditoriaTiempos'
@@ -92,8 +92,7 @@ export default function DetalleTareas({ tareas, nombreOperario, nombreMaquina, h
       && (!ventana || trabajoEnVentana(t, ventana)))
     const txt = q.trim().toLowerCase()
     return fin.map((t) => {
-      const comp = componentePorCodigo(t.componenteCodigo)
-      const nombre = nombreSemielaborado(t, comp?.descripcion)
+      const nombre = nombreSemielaborado(t, descripcionSemiTarea(t))
       // v2.01: UNA sola llamada a metricasTarea por tarea. Antes esta fila
       // recalculaba el demorado por su cuenta (`Real - Estimado`) y llamaba tres
       // veces a las funciones de kpi; con eso ya habia dos versiones de la misma
