@@ -1,6 +1,7 @@
 import type { ComponenteConLote, LoteUsado, LotesConsumo, Tarea } from '../types'
 import { MAX_LOTE, validarLote } from './loteProducido'
 import { cantidadTarea } from './saldoOF'
+import { componentePorCodigo } from '../data/catalogo'
 
 // ============================================================
 // v2.93 — LOTES DE LOS COMPONENTES DE EMISIÓN MANUAL
@@ -54,6 +55,34 @@ export function controlEntrega(faltan: ComponentePedido[], sinLeer: boolean): 'o
 
 /** Ya está (o puede estar) en SAP: el lote no se cambia más. Misma regla que la base. */
 export const loteCerrado = (c?: LotesConsumo) => !!c?.sapEstado && ['ok', 'enviando', 'incierto', 'descartado'].includes(c.sapEstado)
+
+/**
+ * v3.06 — LOTE AUTOMÁTICO DE ARRANQUE (Lorenzo, 29/12/2026): el primer mes todos los
+ * insumos y artículos comprados llevan el lote 001. Se carga y se guarda solo; se puede
+ * cambiar. Los SEMIELABORADOS no: su lote lo eligen a mano en Logística.
+ * PARA APAGARLO, cuando se usen lotes reales por recepción: LOTE_AUTOMATICO = ''.
+ */
+export const LOTE_AUTOMATICO: string = '001'
+export const CARGA_AUTOMATICA = 'Automático'
+
+export function loteAutomatico(c: Pick<ComponenteConLote, 'itemCode' | 'semi'>): string {
+  // El catálogo cubre un semielaborado cuya receta todavía no llegó de SAP.
+  return c.semi || componentePorCodigo(c.itemCode) ? '' : LOTE_AUTOMATICO
+}
+
+/**
+ * Los que se completan solos: insumos SIN registro. Si alguien ya cargó algo (aunque
+ * después lo haya borrado), no se toca. Una tarea finalizada tampoco: lo pendiente de
+ * antes se resuelve mirándolo, no se emite solo.
+ */
+export function lotesAutomaticos(tarea: Pick<Tarea, 'id' | 'estado'>, pedidos: ComponentePedido[], conRegistro: Iterable<string>, ahoraISO: string): LotesConsumo[] {
+  if (tarea.estado === 'finalizada') return []
+  const ya = new Set(conRegistro)
+  return pedidos.filter((p) => !ya.has(p.itemCode) && p.necesita > 0 && loteAutomatico(p)).map((p) => ({
+    id: idLotesConsumo(tarea.id, p.itemCode), tareaId: tarea.id, itemCode: p.itemCode,
+    lotes: [{ lote: loteAutomatico(p), cantidad: p.necesita }], cargadoPor: CARGA_AUTOMATICA, actualizado: ahoraISO,
+  }))
+}
 
 export interface FilaLote { lote: string; cantidad: string }
 

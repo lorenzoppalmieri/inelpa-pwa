@@ -14,7 +14,7 @@ import { fechaCorta, fmtDur, hhmm } from '../../lib/time'
 import { eliminarPreparacionMaterial, guardarPreparacionMaterial } from '../../sync/syncEngine'
 import { useAuth } from '../../auth/AuthContext'
 import LotesTarea, { useLotesTarea } from '../LotesTarea'
-import { controlEntrega, loteCerrado } from '../../lib/lotesComponentes'
+import { controlEntrega, loteAutomatico, loteCerrado } from '../../lib/lotesComponentes'
 import { hojasPreparacionHtml, imprimirHtml, type PedidoImpreso } from '../../lib/hojaPreparacion'
 import RecibosSinLote from '../RecibosSinLote'
 
@@ -134,7 +134,7 @@ export default function MaterialesPorEstacion() {
       const cargados = await db.lotesConsumo.where('tareaId').equals(t.id).toArray()
       const lotes = new Map<string, string>()
       for (const m of i.materiales) if (m.emisionManual) lotes.set(m.codigo, '')
-      for (const l of of?.lineas ?? []) lotes.set(l.itemCode, '')
+      for (const l of of?.lineas ?? []) lotes.set(l.itemCode, loteAutomatico(l))
       for (const c of cargados) lotes.set(c.itemCode, c.lotes.map((l) => l.lote).join(', '))
       pedidos.push({
         of: orden?.nroOrden, titulo: nombreSemielaborado(t, descripcionSemiTarea(t)), cantidad: i.unidades,

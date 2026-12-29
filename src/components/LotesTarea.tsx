@@ -7,7 +7,7 @@ import { supabase } from '../lib/supabaseClient'
 import { MAX_LOTE } from '../lib/loteProducido'
 import { formatoCantidad, unidadCorta } from '../lib/materiales'
 import {
-  componentesPedidos, componentesSinLote, idLotesConsumo, leerFilas, loteCerrado, totalLotes,
+  CARGA_AUTOMATICA, componentesPedidos, componentesSinLote, idLotesConsumo, leerFilas, loteCerrado, lotesAutomaticos, totalLotes,
   type ComponentePedido, type FilaLote,
 } from '../lib/lotesComponentes'
 import { guardarLotesConsumo } from '../sync/syncEngine'
@@ -29,12 +29,42 @@ export function useLotesTarea(tarea: Tarea) {
   }, [datos, tarea])
 }
 
+/**
+ * v3.06: guarda solo el lote 001 de los insumos que todavía no tienen registro.
+ * Con señal se pregunta antes a la base: recién abierta la app, los lotes ya
+ * cargados pueden no haber bajado y se pisarían con 001.
+ */
+function useLotesAutomaticos(tarea: Tarea, listo: boolean, pedidos: ComponentePedido[], cargados: LotesConsumo[]) {
+  const [vuelta, setVuelta] = useState(0)
+  const pendientes = listo ? lotesAutomaticos(tarea, pedidos, cargados.map((c) => c.itemCode), '').map((l) => l.itemCode).join(',') : ''
+  useEffect(() => {
+    if (!pendientes) return
+    let vivo = true
+    let reloj: ReturnType<typeof setTimeout> | undefined
+    void (async () => {
+      const conRegistro = new Set<string>()
+      if (supabase && navigator.onLine) {
+        const { data, error } = await supabase.from('lotes_consumo').select('item_code').eq('tarea_id', tarea.id)
+        if (error) { if (vivo) reloj = setTimeout(() => setVuelta((v) => v + 1), 15000); return }
+        for (const x of (data ?? []) as { item_code: string }[]) conRegistro.add(x.item_code)
+      }
+      if (!vivo) return
+      for (const c of await db.lotesConsumo.where('tareaId').equals(tarea.id).toArray()) conRegistro.add(c.itemCode)
+      for (const l of lotesAutomaticos(tarea, pedidos, conRegistro, new Date().toISOString())) await guardarLotesConsumo(l)
+    })()
+    return () => { vivo = false; if (reloj) clearTimeout(reloj) }
+    // `pendientes` resume tarea, pedidos y cargados: con las listas se dispararía en cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tarea.id, pendientes, vuelta])
+}
+
 // ============================================================
 // v2.93 — Carga del lote de los componentes de emisión manual de UNA tarea.
 // Solo Logística: la emisión es suya; el operario hace el recibo (28/12/2026).
 // ============================================================
 export default function LotesTarea({ tarea }: { tarea: Tarea }) {
   const { listo, pedidos, cargados, faltan } = useLotesTarea(tarea)
+  useLotesAutomaticos(tarea, listo, pedidos, cargados)
   if (!listo || pedidos.length === 0) return null
   return (
     <div className="bobinado-box">
@@ -134,7 +164,7 @@ function Componente({ tarea, p, cargado }: { tarea: Tarea; p: ComponentePedido; 
     <div style={{ borderTop: '1px solid var(--borde)', padding: '8px 0' }}>
       <div>
         {cargado?.lotes.length && !tocado ? '✓ ' : ''}<strong>{p.nombre ?? p.itemCode}</strong>
-        <span className="meta"> · {p.itemCode}{p.semi ? ' · semielaborado' : ''} · necesita {formatoCantidad(p.necesita)} {unidad}</span>
+        <span className="meta"> · {p.itemCode}{p.semi ? ' · semielaborado' : ''} · necesita {formatoCantidad(p.necesita)} {unidad}{cargado?.cargadoPor === CARGA_AUTOMATICA && !tocado ? ' · lote automático' : ''}</span>
       </div>
       {filas.map((f, n) => (
         <div key={n} style={{ display: 'flex', gap: 8, marginTop: 6, alignItems: 'center' }}>

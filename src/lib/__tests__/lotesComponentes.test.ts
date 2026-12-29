@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { componentesPedidos, componentesSinLote, controlEntrega, leerFilas, totalLotes } from '../lotesComponentes'
+import { componentesPedidos, componentesSinLote, controlEntrega, leerFilas, lotesAutomaticos, totalLotes } from '../lotesComponentes'
 
 const LINEAS = [
   { itemCode: 'ALAALU0000014', porUnidad: 23.5, semi: false },
@@ -20,6 +20,15 @@ describe('v2.93 lotes de componentes manuales', () => {
     expect(controlEntrega(p, false)).toBe('faltan')
     expect(controlEntrega([], true)).toBe('sin_leer')
     expect(controlEntrega([], false)).toBe('ok')   // completo, o la OF no lleva lotes
+  })
+  it('v3.06: los insumos se completan con 001; los semielaborados y lo ya cargado no se tocan', () => {
+    const p = componentesPedidos([...LINEAS, { itemCode: 'PREINF0000116', porUnidad: 2, semi: false }], { cantidad: 2 })
+    const t = { id: 't', estado: 'pendiente' as const }
+    expect(lotesAutomaticos(t, p, [], 'x')).toEqual([
+      { id: 't|ALAALU0000014', tareaId: 't', itemCode: 'ALAALU0000014', lotes: [{ lote: '001', cantidad: 47 }], cargadoPor: 'Automático', actualizado: 'x' },
+    ])   // PREINF: está en el catálogo, es semielaborado aunque falte su receta
+    expect(lotesAutomaticos(t, p, ['ALAALU0000014'], 'x')).toEqual([])
+    expect(lotesAutomaticos({ id: 't', estado: 'finalizada' }, p, [], 'x')).toEqual([])
   })
   it('un lote sin cantidad vale la receta; varios exigen cantidad; coma decimal', () => {
     expect(leerFilas([{ lote: ' R1 ', cantidad: '' }], 23.5)).toEqual({ ok: true, lotes: [{ lote: 'R1', cantidad: 23.5 }] })
