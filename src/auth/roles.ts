@@ -152,6 +152,18 @@ export function esDirectorio(u?: { usuario?: string } | null): boolean {
   return !!u?.usuario && DIRECTORIO.includes(u.usuario)
 }
 
+/**
+ * RESPONSABLES DE LOGÍSTICA (30/12/2026): mismos permisos entre sí. Crean, editan
+ * y borran tareas logísticas y despachos, ven Fletes y Reportes, y completan el
+ * control final de Producto Terminado. Antes era `=== 'giuliano_logistica'`
+ * repetido en tres pantallas. Para sumar a alguien, agregá su usuario acá.
+ */
+export const RESPONSABLES_AREA_LOGISTICA: string[] = ['giuliano_logistica', 'blua.fiorela']
+
+export function esResponsableLogistica(usuario?: string): boolean {
+  return !!usuario && RESPONSABLES_AREA_LOGISTICA.includes(usuario)
+}
+
 export const ROL_LABEL: Record<Rol, string> = {
   operario: 'Operario',
   encargado: 'Encargado',

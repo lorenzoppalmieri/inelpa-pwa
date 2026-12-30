@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
 import { useAuth } from '../../auth/AuthContext'
-import { esSuperAdmin } from '../../auth/roles'
+import { esResponsableLogistica, esSuperAdmin } from '../../auth/roles'
 import type { TareaLogistica, PrioridadLog, PlantillaRecurrente } from '../../types'
 import { useRosterLogistica } from '../../logistica/useRosterLogistica'
 import { rosterConSeleccion } from '../../logistica/personal'
@@ -110,7 +110,7 @@ export default function LogisticaTareas({
   const roster = rosterProp ?? equipoLog
   // "Encargado" = quien puede crear/editar/borrar (Giuliano en logística, Melany en
   // despacho). v1.43: el super admin (Gerencia) siempre tiene esos permisos.
-  const esGiuliano = esSuperAdmin(usuario) || (esEncargado ?? (usuario?.usuario === 'giuliano_logistica'))
+  const esGiuliano = esSuperAdmin(usuario) || (esEncargado ?? esResponsableLogistica(usuario?.usuario))
   // Solo las tareas del sector correspondiente (logística vs despacho).
   // OJO: useLiveQuery devuelve undefined hasta que Dexie resuelve. Guardamos el
   // valor CRUDO para poder distinguir "todavía no cargó" de "no hay tareas".

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
 import { useAuth } from '../../auth/AuthContext'
-import { esSuperAdmin } from '../../auth/roles'
+import { esResponsableLogistica, esSuperAdmin } from '../../auth/roles'
 import type { DespachoTrafo, EstadoDespacho } from '../../types'
 import {
   ESTADOS_DESPACHO, estadoDespachoLabel, RESPONSABLES_DESPACHO, MOTIVOS_DEMORA_DESPACHO,
@@ -49,7 +49,7 @@ export const TABS_DESPACHO: { id: VistaDespacho; label: string; soloSupervisora?
 // Quién maneja el sector: Melany, el super admin y —para poder cubrirla cuando
 // falta— Giuliano. La cuenta operativa 'despacho' no borra ni ve reportes.
 export function esEncargadoDespacho(usuarioNombre?: string, superAdmin = false): boolean {
-  return superAdmin || usuarioNombre === 'melany' || usuarioNombre === 'giuliano_logistica'
+  return superAdmin || usuarioNombre === 'melany' || esResponsableLogistica(usuarioNombre)
 }
 
 export default function DespachoView({ vista: vistaProp, onVista }: {

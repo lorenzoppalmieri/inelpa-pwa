@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/dexie'
 import { useAuth } from '../auth/AuthContext'
-import { esSuperAdmin } from '../auth/roles'
+import { esResponsableLogistica, esSuperAdmin } from '../auth/roles'
 import { guardarControlCalidad } from '../sync/syncEngine'
 import type { DespachoTrafo } from '../types'
 import { fechaCorta, hhmm } from '../lib/time'
@@ -21,7 +21,7 @@ import { ETAPA_FINAL_LABEL, formularioFinal, idControlFinal, type ControlCalidad
 
 /** Quién completa Producto Terminado: los encargados de Despacho y el super admin. */
 function puedeCompletarPT(usuario?: string, superAdmin = false): boolean {
-  return superAdmin || usuario === 'melany' || usuario === 'giuliano_logistica'
+  return superAdmin || usuario === 'melany' || esResponsableLogistica(usuario)
 }
 
 export default function ControlFinalDespacho({ despacho: d }: { despacho: DespachoTrafo }) {
